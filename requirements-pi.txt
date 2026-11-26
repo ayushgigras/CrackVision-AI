@@ -1,0 +1,30 @@
+# CrackGauge — Raspberry Pi 5 (ARM64 / Debian 13 Trixie / Python 3.13) Runtime Dependencies
+#
+# Excludes GUI OpenCV (opencv-python), matplotlib, pandas, tqdm, and dev/test tools.
+# Install inside an isolated venv on the Raspberry Pi:
+#   python3 -m venv venv && source venv/bin/activate
+#   pip install --upgrade pip
+#   pip install -r requirements-pi.txt
+#
+# Fallback if PyPI wheel for opencv-python-headless==4.12.0.88 is unavailable on aarch64:
+#   1. Try: pip install opencv-python-headless
+#   2. Or use Debian system package:
+#      sudo apt update && sudo apt install -y python3-opencv
+#      and create venv with: python3 -m venv --system-site-packages venv
+#      (remove opencv-python-headless from this file before pip install if using apt).
+
+# Computer Vision & Image Processing (Headless — no X11/Qt GUI deps)
+opencv-python-headless==4.12.0.88
+numpy>=2.1.0
+scipy>=1.14.0
+scikit-image>=0.25.0
+Pillow>=11.0.0
+
+# Reporting
+reportlab>=4.2.0
+
+# Web API Runtime
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+python-multipart>=0.0.9
+python-dotenv>=1.0.0

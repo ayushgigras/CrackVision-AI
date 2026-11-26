@@ -136,10 +136,12 @@ def binarize_ridge_hysteresis(
     num_labels, labels = cv2.connectedComponents(candidate, connectivity=8)
 
     # Accept only those components that contain at least one strong pixel.
-    strong_labels = set(np.unique(labels[strong])) - {0}
-    result = np.zeros_like(ridge_norm, dtype=np.uint8)
-    for lbl in strong_labels:
-        result[labels == lbl] = 255
+    strong_labels = np.unique(labels[strong])
+    strong_labels = strong_labels[strong_labels > 0]
+    keep_lut = np.zeros(num_labels, dtype=np.uint8)
+    if strong_labels.size > 0:
+        keep_lut[strong_labels] = 255
+    result = keep_lut[labels]
 
     accepted = int(np.sum(result > 0))
     total_strong = int(np.sum(strong))
@@ -168,16 +170,19 @@ def filter_crack_components(binary_mask: np.ndarray,
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(
         binary_mask, connectivity=connectivity
     )
-    
-    cleaned = np.zeros_like(binary_mask, dtype=np.uint8)
-    kept = 0
-    
-    for label in range(1, num_labels):
-        area = stats[label, cv2.CC_STAT_AREA]
-        if area >= min_area:
-            cleaned[labels == label] = 255
-            kept += 1
-            
+
+    if num_labels <= 1:
+        print(f"[OK] Component filtering: 0 found, 0 kept (area >= {min_area}px)")
+        return np.zeros_like(binary_mask, dtype=np.uint8), 0
+
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    keep_flags = areas >= min_area
+    kept = int(np.sum(keep_flags))
+
+    keep_lut = np.zeros(num_labels, dtype=np.uint8)
+    keep_lut[1:] = np.where(keep_flags, 255, 0)
+    cleaned = keep_lut[labels]
+
     print(f"[OK] Component filtering: {num_labels - 1} found, {kept} kept (area >= {min_area}px)")
     return cleaned, kept
 
@@ -225,28 +230,29 @@ def filter_crack_components_by_shape(
     )
     h_img, w_img = binary_mask.shape[:2]
 
-    cleaned = np.zeros_like(binary_mask, dtype=np.uint8)
-    kept = 0
+    if num_labels <= 1:
+        print("[OK] Shape-aware component filtering: 0 found, 0 kept")
+        return np.zeros_like(binary_mask, dtype=np.uint8), 0
 
-    for label in range(1, num_labels):
-        area = stats[label, cv2.CC_STAT_AREA]
-        if area < min_area:
-            continue
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    tier1_flags = areas >= large_area_thresh
+    keep_lut = np.zeros(num_labels, dtype=np.uint8)
+    keep_lut[1:] = np.where(tier1_flags, 255, 0)
+    cleaned = keep_lut[labels]
+    kept = int(np.sum(tier1_flags))
 
-        x = stats[label, cv2.CC_STAT_LEFT]
-        y = stats[label, cv2.CC_STAT_TOP]
-        w = stats[label, cv2.CC_STAT_WIDTH]
-        h = stats[label, cv2.CC_STAT_HEIGHT]
-
-        # Tier 1: Large components kept unconditionally
-        if area >= large_area_thresh:
-            cleaned[labels == label] = 255
-            kept += 1
-            continue
+    tier2_labels = np.where((areas >= min_area) & (~tier1_flags))[0] + 1
+    for label in tier2_labels:
+        x = int(stats[label, cv2.CC_STAT_LEFT])
+        y = int(stats[label, cv2.CC_STAT_TOP])
+        w = int(stats[label, cv2.CC_STAT_WIDTH])
+        h = int(stats[label, cv2.CC_STAT_HEIGHT])
 
         # Tier 2: Intermediate components (min_area <= area < large_area_thresh)
+        # Operate on tight bounding-box ROI instead of full image
         touches_boundary = (x == 0) or (y == 0) or (x + w >= w_img) or (y + h >= h_img)
-        comp_mask = (labels == label).astype(np.uint8) * 255
+        comp_roi = labels[y:y + h, x:x + w] == label
+        comp_mask = comp_roi.astype(np.uint8) * 255
 
         # Oriented bounding box aspect ratio (rotation-invariant)
         contours, _ = cv2.findContours(comp_mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
@@ -258,12 +264,12 @@ def filter_crack_components_by_shape(
             oriented_aspect = max(w, h) / max(1, min(w, h))
 
         # Medial axis skeleton length
-        skel = skeletonize(comp_mask > 0)
+        skel = skeletonize(comp_roi)
         skel_len = int(np.sum(skel))
 
         req_aspect = boundary_aspect_thresh if touches_boundary else interior_aspect_thresh
         if oriented_aspect >= req_aspect and skel_len >= min_skeleton_length:
-            cleaned[labels == label] = 255
+            cleaned[y:y + h, x:x + w][comp_roi] = 255
             kept += 1
 
     print(f"[OK] Shape-aware component filtering: {num_labels - 1} found, {kept} kept")
@@ -295,7 +301,131 @@ def fuse_masks(ridge_mask: np.ndarray,
         raise ValueError(f"Unknown fusion mode: {mode}")
 
 
-SEGMENTATION_PROFILES = ("baseline", "adaptive_recovery", "guided_recovery", "hysteresis_recovery")
+SEGMENTATION_PROFILES = (
+    "baseline",
+    "adaptive_recovery",
+    "guided_recovery",
+    "hysteresis_recovery",
+    "hybrid_recovery",
+    "multiscale_fusion",
+)
+
+
+def segment_multiscale_fusion(
+    image_gray: np.ndarray,
+    *,
+    sigmas: tuple[int, ...] = (1, 2, 3, 5, 8),
+    bilateral_d: int = 9,
+    bilateral_sigma_color: float = 35.0,
+    bilateral_sigma_space: float = 35.0,
+    clahe_clip_limit: float = 1.5,
+    hysteresis_low: int = 24,
+    hysteresis_high: int = 48,
+    narrow_contrast_guard: int = 10,
+    narrow_min_area: int = 40,
+    narrow_large_area_thresh: int = 220,
+    narrow_interior_aspect_thresh: float = 2.0,
+    narrow_boundary_aspect_thresh: float = 1.5,
+    narrow_min_skeleton_length: int = 15,
+    wide_deficit_thresh: int = 28,
+    wide_intensity_guard: int = 125,
+    wide_bg_ratio: float = 0.78,
+    wide_min_area: int | None = None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Dual-branch narrow + wide crack segmentation for rough concrete surfaces.
+
+    Narrow branch:
+        Edge-preserving bilateral smoothing -> mild CLAHE -> multiscale Frangi ->
+        hysteresis thresholding gated by local darkness deficit -> hairline-preserving
+        shape-aware filtering.
+
+    Wide branch:
+        Fast downscaled macro-scale background illumination estimation -> relative
+        darkness deficit with intensity guard -> resolution-aware morphological
+        cleanup (no global hole filling or excessive closing).
+
+    Returns:
+        (fused_mask, ridge_norm, narrow_mask, wide_mask)
+    """
+    if image_gray is None or image_gray.ndim != 2:
+        raise ValueError("image_gray must be a 2D single-channel grayscale array")
+
+    h, w = image_gray.shape[:2]
+    long_edge = max(h, w)
+
+    # Edge-preserving smoothing to suppress rough mortar/aggregate texture
+    bilat = cv2.bilateralFilter(
+        image_gray,
+        d=bilateral_d,
+        sigmaColor=bilateral_sigma_color,
+        sigmaSpace=bilateral_sigma_space,
+    )
+
+    # Fast macro-scale background illumination estimate (~18% of long edge)
+    ds_scale = 0.25
+    ds_w = max(16, int(round(w * ds_scale)))
+    ds_h = max(16, int(round(h * ds_scale)))
+    bilat_ds = cv2.resize(bilat, (ds_w, ds_h), interpolation=cv2.INTER_AREA)
+    k_bg_ds = max(15, int(round(max(ds_w, ds_h) * 0.18)) | 1)
+    bg_ds = cv2.GaussianBlur(bilat_ds, (k_bg_ds, k_bg_ds), 0)
+    bg_macro = cv2.resize(bg_ds, (w, h), interpolation=cv2.INTER_LINEAR)
+    dark_deficit = cv2.subtract(bg_macro, bilat)
+
+    # --- Narrow crack branch ---
+    clahe_mild = cv2.createCLAHE(clipLimit=clahe_clip_limit, tileGridSize=(8, 8)).apply(bilat)
+    _, ridge_norm = enhance_ridges_frangi(clahe_mild, sigmas=sigmas, black_ridges=True)
+    # Gate ridge response by mild local darkness deficit so random texture noise is suppressed
+    ridge_gated = np.where(dark_deficit >= narrow_contrast_guard, ridge_norm, 0).astype(np.uint8)
+    narrow_hyst = binarize_ridge_hysteresis(
+        ridge_gated, low_thresh=hysteresis_low, high_thresh=hysteresis_high
+    )
+    narrow_mask, _ = filter_crack_components_by_shape(
+        narrow_hyst,
+        min_area=narrow_min_area,
+        large_area_thresh=narrow_large_area_thresh,
+        interior_aspect_thresh=narrow_interior_aspect_thresh,
+        boundary_aspect_thresh=narrow_boundary_aspect_thresh,
+        min_skeleton_length=narrow_min_skeleton_length,
+    )
+
+    # --- Wide crack / dark opening branch ---
+    rel_guard = bilat.astype(np.float32) <= (wide_bg_ratio * bg_macro.astype(np.float32))
+    wide_raw = np.where(
+        (dark_deficit >= wide_deficit_thresh) & (bilat <= wide_intensity_guard) & rel_guard,
+        255,
+        0,
+    ).astype(np.uint8)
+
+    open_k = 3 if long_edge < 600 else 5
+    close_k = 5 if long_edge < 600 else 7
+    k_open = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (open_k, open_k))
+    k_close = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (close_k, close_k))
+    wide_opened = cv2.morphologyEx(wide_raw, cv2.MORPH_OPEN, k_open, iterations=1)
+    wide_closed = cv2.morphologyEx(wide_opened, cv2.MORPH_CLOSE, k_close, iterations=1)
+
+    resolved_wide_min_area = (
+        wide_min_area
+        if wide_min_area is not None
+        else max(80, int(round((h * w) / 4500.0)))
+    )
+    wide_mask, _ = filter_crack_components(wide_closed, min_area=resolved_wide_min_area)
+
+    # --- Fusion without post-fusion closing (prevents merging parallel cracks/texture) ---
+    fused_raw = cv2.bitwise_or(narrow_mask, wide_mask)
+    if resolved_wide_min_area >= narrow_large_area_thresh:
+        # Every wide component already meets narrow_large_area_thresh and narrow_mask
+        # is already shape-filtered, so union components need no second skeleton pass.
+        fused_mask = fused_raw
+    else:
+        fused_mask, _ = filter_crack_components_by_shape(
+            fused_raw,
+            min_area=narrow_min_area,
+            large_area_thresh=narrow_large_area_thresh,
+            interior_aspect_thresh=narrow_interior_aspect_thresh,
+            boundary_aspect_thresh=narrow_boundary_aspect_thresh,
+            min_skeleton_length=narrow_min_skeleton_length,
+        )
+    return fused_mask, ridge_norm, narrow_mask, wide_mask
 
 
 def select_segmentation_profile(
@@ -306,6 +436,7 @@ def select_segmentation_profile(
     guided_kernel_size: int = 5,
     *,
     ridge_norm: np.ndarray | None = None,
+    image_gray: np.ndarray | None = None,
     hysteresis_low: int = 25,
     hysteresis_high: int = 48,
     hysteresis_min_area: int = 80,
@@ -323,6 +454,8 @@ def select_segmentation_profile(
     ``hysteresis_recovery`` applies dual-threshold hysteresis on the normalized
     Frangi response (``ridge_norm``), recovering weak-ridge pixels that are
     8-connected to strong-ridge seeds without admitting disconnected texture.
+    ``multiscale_fusion`` runs the dual-branch bilateral + multiscale Frangi +
+    macro-background dark-region fusion pipeline on ``image_gray``.
     """
     if profile not in SEGMENTATION_PROFILES:
         raise ValueError(
@@ -336,7 +469,7 @@ def select_segmentation_profile(
             raise ValueError(
                 "ridge_mask and adaptive_mask must have matching dimensions"
             )
-    if profile in ("adaptive_recovery", "guided_recovery") and adaptive_mask is None:
+    if profile in ("adaptive_recovery", "guided_recovery", "hybrid_recovery") and adaptive_mask is None:
         raise ValueError(
             f"Segmentation profile '{profile}' requires an adaptive mask"
         )
@@ -345,6 +478,14 @@ def select_segmentation_profile(
             "Segmentation profile 'hysteresis_recovery' requires ridge_norm "
             "(the normalized uint8 Frangi response)"
         )
+    if profile == "multiscale_fusion":
+        if image_gray is None:
+            raise ValueError(
+                "Segmentation profile 'multiscale_fusion' requires image_gray "
+                "(the 2D uint8 grayscale image)"
+            )
+        fused_mask, _, _, _ = segment_multiscale_fusion(image_gray)
+        return fused_mask
 
     if profile == "baseline":
         return fuse_masks(ridge_mask, adaptive_mask, mode=fusion_mode) if adaptive_mask is not None else ridge_mask
@@ -375,9 +516,42 @@ def select_segmentation_profile(
             )
         return cleaned
 
-    # guided_recovery
+    # guided_recovery / hybrid_recovery
     if guided_kernel_size < 1 or guided_kernel_size % 2 == 0:
         raise ValueError("guided_kernel_size must be a positive odd integer")
+
+    if profile == "hybrid_recovery":
+        from scipy.ndimage import binary_fill_holes
+
+        if ridge_norm is not None:
+            seed_hyst = binarize_ridge_hysteresis(
+                ridge_norm, low_thresh=hysteresis_low, high_thresh=hysteresis_high
+            )
+            seed_cleaned, _ = filter_crack_components(
+                seed_hyst, min_area=hysteresis_min_area
+            )
+            ridge_binary = seed_cleaned > 0
+        else:
+            ridge_binary = ridge_mask > 0
+
+        adaptive_binary = adaptive_mask > 0
+        kernel = cv2.getStructuringElement(
+            cv2.MORPH_ELLIPSE, (guided_kernel_size, guided_kernel_size)
+        )
+        ridge_seed = cv2.dilate(ridge_binary.astype(np.uint8), kernel) > 0
+        num_labels, labels, _, _ = cv2.connectedComponentsWithStats(
+            adaptive_binary.astype(np.uint8), connectivity=8
+        )
+        overlapping_labels = np.unique(labels[ridge_seed & (labels > 0)])
+        keep_lut = np.zeros(num_labels, dtype=bool)
+        keep_lut[overlapping_labels] = True
+        recovered_adaptive = keep_lut[labels]
+
+        combined = ridge_binary | recovered_adaptive
+        # Fill enclosed interior holes (e.g. wide cracks hollowed out by local adaptive thresholding)
+        filled = binary_fill_holes(combined)
+        return np.where(filled, 255, 0).astype(np.uint8)
+
     ridge_binary = ridge_mask > 0
     adaptive_binary = adaptive_mask > 0
     kernel = cv2.getStructuringElement(
@@ -387,11 +561,10 @@ def select_segmentation_profile(
     num_labels, labels, _, _ = cv2.connectedComponentsWithStats(
         adaptive_binary.astype(np.uint8), connectivity=8
     )
-    recovered_adaptive = np.zeros_like(ridge_mask, dtype=np.uint8)
-    for label in range(1, num_labels):
-        component = labels == label
-        if np.any(component & ridge_seed):
-            recovered_adaptive[component] = 255
+    overlapping_labels = np.unique(labels[ridge_seed & (labels > 0)])
+    keep_lut = np.zeros(num_labels, dtype=np.uint8)
+    keep_lut[overlapping_labels] = 255
+    recovered_adaptive = keep_lut[labels]
     return np.where(ridge_binary | (recovered_adaptive > 0), 255, 0).astype(np.uint8)
 
 
@@ -479,34 +652,45 @@ def run_segmentation_pipeline(preprocessed_results: dict,
     original = preprocessed_results['original']
     enhanced = preprocessed_results['enhanced']
     adaptive_mask = preprocessed_results.get('crack_mask', None)
-    
-    # 1. Frangi Ridge Enhancement
-    ridge_float, ridge_norm = enhance_ridges_frangi(
-        enhanced, sigmas=sigmas, black_ridges=True
-    )
-    
-    # 2. Binarization
-    ridge_binary = binarize_ridge(ridge_norm, method=binarize_method)
-    
-    # 3. Component Filtering
-    cleaned_ridge, kept_count = filter_crack_components(ridge_binary, min_area=min_area)
-    
-    # 4. Fusion (if adaptive_mask exists)
-    final_mask = select_segmentation_profile(
-        cleaned_ridge,
-        adaptive_mask,
-        profile=segmentation_profile,
-        fusion_mode=fusion_mode,
-        ridge_norm=ridge_norm,
-        hysteresis_low=hysteresis_low,
-        hysteresis_high=hysteresis_high,
-        hysteresis_min_area=hysteresis_min_area if hysteresis_min_area is not None else min_area,
-        hysteresis_use_shape_filter=hysteresis_use_shape_filter,
-        hysteresis_large_area_thresh=hysteresis_large_area_thresh,
-        hysteresis_interior_aspect_thresh=hysteresis_interior_aspect_thresh,
-        hysteresis_boundary_aspect_thresh=hysteresis_boundary_aspect_thresh,
-        hysteresis_min_skeleton_length=hysteresis_min_skeleton_length,
-    )
+    gray = preprocessed_results.get('gray')
+    if gray is None:
+        gray = cv2.cvtColor(original, cv2.COLOR_BGR2GRAY)
+
+    if segmentation_profile == "multiscale_fusion":
+        final_mask, ridge_norm, narrow_mask, wide_mask = segment_multiscale_fusion(gray)
+        ridge_float = ridge_norm.astype(np.float32) / 255.0
+        ridge_binary = narrow_mask
+        num_labels, _ = cv2.connectedComponents(final_mask, connectivity=8)
+        kept_count = max(0, int(num_labels - 1))
+    else:
+        # 1. Frangi Ridge Enhancement
+        ridge_float, ridge_norm = enhance_ridges_frangi(
+            enhanced, sigmas=sigmas, black_ridges=True
+        )
+        
+        # 2. Binarization
+        ridge_binary = binarize_ridge(ridge_norm, method=binarize_method)
+        
+        # 3. Component Filtering
+        cleaned_ridge, kept_count = filter_crack_components(ridge_binary, min_area=min_area)
+        
+        # 4. Fusion (if adaptive_mask exists)
+        final_mask = select_segmentation_profile(
+            cleaned_ridge,
+            adaptive_mask,
+            profile=segmentation_profile,
+            fusion_mode=fusion_mode,
+            ridge_norm=ridge_norm,
+            image_gray=gray,
+            hysteresis_low=hysteresis_low,
+            hysteresis_high=hysteresis_high,
+            hysteresis_min_area=hysteresis_min_area if hysteresis_min_area is not None else min_area,
+            hysteresis_use_shape_filter=hysteresis_use_shape_filter,
+            hysteresis_large_area_thresh=hysteresis_large_area_thresh,
+            hysteresis_interior_aspect_thresh=hysteresis_interior_aspect_thresh,
+            hysteresis_boundary_aspect_thresh=hysteresis_boundary_aspect_thresh,
+            hysteresis_min_skeleton_length=hysteresis_min_skeleton_length,
+        )
         
     # 5. Overlay
     overlay = create_crack_overlay(original, final_mask, color=(0, 0, 255), alpha=0.65)

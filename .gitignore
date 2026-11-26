@@ -1,41 +1,82 @@
-# Virtual Environment
+# Virtual Environments
 venv/
 .venv/
 env/
 
-# Python cache
+# Python bytecode & caches
 __pycache__/
 *.py[cod]
 *.pyo
 *.pyd
 *.pyc
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
 
 # Jupyter Notebooks checkpoints
 .ipynb_checkpoints/
 
-# Output images (large files, don't commit)
+# Frontend dependencies & Vite build artifacts
+node_modules/
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+
+# Generated pipeline outputs & temporary audit/diagnostic artifacts (keep data/ground_truth, data/real_images, data/sample_images, data/calibration)
 data/outputs/
+debug_samples/
+api_audit_summary.json
+audit_harness_summary.json
 
-# Temp extraction folders
+# Temp extraction, academic/report archives, & local workspace
 _pptx_extract/
+.local_archive/
+report_assets/
+report_screenshots/
+PHASE1_REPORT_MATERIAL.md
+REPORT_SCREENSHOTS_INDEX.md
+docs/*.pptx
+docs/*.docx
+data/sample_images/debug.jpeg
+data/sample_images/concrete-temperature-crack.jpg
+docs/validation/multiscale_fusion/debug_6profiles_comparison.png
+docs/validation/multiscale_fusion/real_00001_6profiles.png
 
-# IDE
-.vscode/
-.idea/
-
-# OS
-.DS_Store
-Thumbs.db
-
-# Environment variables
+# Environment variables, local secrets, & Wi-Fi credentials (preserve .env.example)
 .env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*.pem
+*.key
+*.nmconnection
+hostapd.conf
+wpa_supplicant.conf
 
-# Logs
-*.log
-
-# SQLite Databases
+# SQLite runtime databases & private inspection artifacts
 *.db
 *.db-journal
 *.db-wal
 *.db-shm
-data/*.db
+*.sqlite
+*.sqlite3
+data/*.db*
+
+# Logs
+*.log
+
+# IDE & Editor temporary files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS-generated files
+.DS_Store
+Thumbs.db
+desktop.ini

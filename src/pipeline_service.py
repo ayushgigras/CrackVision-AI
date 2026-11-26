@@ -27,8 +27,9 @@ import io
 import math
 import os
 import sys
+import time
 from dataclasses import dataclass, field
-from typing import Literal, Optional
+from typing import Literal, Optional, Union
 
 import cv2
 import numpy as np
@@ -47,6 +48,7 @@ from src.measurement import (
     measure_crack_lengths,
     measure_crack_orientations,
     measure_crack_widths,
+    classify_component_morphology,
     compute_skeleton,
     compute_distance_transform,
     run_measurement_pipeline,
@@ -55,6 +57,12 @@ from src.calibration import (
     calibrate_measurements,
     detect_aruco_calibration,
     get_calibration_scale,
+    rectify_coplanar_image,
+)
+from src.consequences import (
+    DEFAULT_EXPOSURE,
+    SUPPORTED_EXPOSURES,
+    evaluate_crack_consequences,
 )
 
 # ---------------------------------------------------------------------------
@@ -64,6 +72,7 @@ from src.calibration import (
 _SUPPORTED_PROFILES = tuple(SEGMENTATION_PROFILES)
 _SUPPORTED_BIN_METHODS = ("otsu", "cutoff")
 _SUPPORTED_FUSION_MODES = ("frangi_primary", "intersection", "union")
+_SUPPORTED_EXPOSURES = tuple(SUPPORTED_EXPOSURES) + ("unknown",)
 _SUPPORTED_ARUCO_DICTS = (
     "DICT_4X4_50",
     "DICT_5X5_50",
@@ -72,8 +81,15 @@ _SUPPORTED_ARUCO_DICTS = (
 )
 
 # Max long-edge (pixels) for preview images sent in JSON.
-# Full-resolution images are used for all measurements.
 _PREVIEW_MAX_EDGE = 1280
+
+# Default bounded long-edge (pixels) for CV pipeline processing (edge/Pi optimization).
+# Set max_processing_edge=None in PipelineConfig to process at full native resolution.
+_DEFAULT_MAX_PROCESSING_EDGE = 1280
+
+# Safe computational limits for decoded input images to prevent OOM / timeout on edge devices.
+_MAX_INPUT_PIXELS = 48_000_000   # 48 megapixels
+_MAX_INPUT_DIMENSION = 12000     # 12,000 px on either axis
 
 
 # ---------------------------------------------------------------------------
@@ -122,7 +138,12 @@ class PipelineConfig:
     """
 
     segmentation_profile: Literal[
-        "baseline", "adaptive_recovery", "guided_recovery"
+        "baseline",
+        "adaptive_recovery",
+        "guided_recovery",
+        "hysteresis_recovery",
+        "hybrid_recovery",
+        "multiscale_fusion",
     ] = "baseline"
     bin_method: Literal["otsu", "cutoff"] = "otsu"
     fusion: Literal["frangi_primary", "intersection", "union"] = "frangi_primary"
@@ -134,6 +155,11 @@ class PipelineConfig:
     reference_length_mm: Optional[float] = None
     reference_length_px: Optional[float] = None
     aruco_dictionary: str = "DICT_4X4_50"
+    exposure_condition: Literal[
+        "dry_interior", "humid_outdoor", "marine_chemical", "water_retaining", "unknown"
+    ] = "humid_outdoor"
+    user_observations: Optional[Union[dict, list, str]] = None
+    max_processing_edge: Optional[int] = _DEFAULT_MAX_PROCESSING_EDGE
     save_to_disk: bool = False
     output_dir: Optional[str] = None
 
@@ -164,6 +190,18 @@ class PipelineConfig:
             raise ValueError(
                 f"aruco_dictionary must be one of {_SUPPORTED_ARUCO_DICTS}; "
                 f"got {self.aruco_dictionary!r}"
+            )
+        if self.exposure_condition not in _SUPPORTED_EXPOSURES:
+            raise ValueError(
+                f"exposure_condition must be one of {_SUPPORTED_EXPOSURES}; "
+                f"got {self.exposure_condition!r}"
+            )
+        if self.max_processing_edge is not None and (
+            self.max_processing_edge < 128 or self.max_processing_edge > 4096
+        ):
+            raise ValueError(
+                f"max_processing_edge must be None or between 128 and 4096; "
+                f"got {self.max_processing_edge!r}"
             )
 
         # Calibration mutual-exclusion rules (mirrors get_calibration_scale logic)
@@ -273,6 +311,55 @@ def _gray_to_png_dataurl(
     return _bgr_to_png_dataurl(bgr, max_edge=max_edge)
 
 
+def _image_to_png_dataurl(
+    image: np.ndarray,
+    max_edge: Optional[int] = None,
+) -> str:
+    """Encode an image NumPy array (BGR or grayscale) as a PNG data URL.
+
+    Parameters
+    ----------
+    image:
+        NumPy image array (uint8). Supported shapes:
+        - 2D grayscale: ``(H, W)``
+        - 3D single-channel: ``(H, W, 1)``
+        - 3D BGR color: ``(H, W, 3)``
+    max_edge:
+        Optional maximum long-edge constraint (pixels) for preview thumbnails.
+
+    Returns
+    -------
+    str
+        RFC 2397 ``data:image/png;base64,...`` data URL.
+
+    Raises
+    ------
+    ValueError
+        If image is None, empty, or has unsupported dimensions / channel count.
+    """
+    if image is None or image.size == 0:
+        raise ValueError("Cannot encode empty or None image array")
+
+    if image.ndim == 2:
+        return _gray_to_png_dataurl(image, max_edge=max_edge)
+    elif image.ndim == 3:
+        channels = image.shape[2]
+        if channels == 3:
+            return _bgr_to_png_dataurl(image, max_edge=max_edge)
+        elif channels == 1:
+            return _gray_to_png_dataurl(image[:, :, 0], max_edge=max_edge)
+        else:
+            raise ValueError(
+                f"Unsupported number of channels for image encoding: {channels} "
+                f"(expected 1 or 3 channels, shape: {image.shape})"
+            )
+    else:
+        raise ValueError(
+            f"Unsupported image dimensions for encoding: ndim={image.ndim} "
+            f"(expected 2 or 3 dimensions, shape: {image.shape})"
+        )
+
+
 # ---------------------------------------------------------------------------
 # Core public function
 # ---------------------------------------------------------------------------
@@ -336,22 +423,48 @@ def analyze_image_array(
             f"image_bgr must have dtype uint8; got {image_bgr.dtype}"
         )
 
+    t_total_start = time.perf_counter()
+
     h, w = image_bgr.shape[:2]
     if h < 16 or w < 16:
         raise ValueError(
             f"Image is too small for analysis ({w}×{h} px). "
             "Minimum supported size is 16×16 px."
         )
+    total_pixels = h * w
+    if w > _MAX_INPUT_DIMENSION or h > _MAX_INPUT_DIMENSION or total_pixels > _MAX_INPUT_PIXELS:
+        raise ValueError(
+            f"Image resolution ({w}×{h}, {total_pixels / 1_000_000:.1f} MP) exceeds the safe "
+            f"processing limit ({_MAX_INPUT_PIXELS // 1_000_000} MP / {_MAX_INPUT_DIMENSION} px max edge). "
+            "Please resize or crop the image before uploading."
+        )
 
     # Resolve disk-saving options
     output_dir = config.output_dir if config.save_to_disk else None
 
     # ------------------------------------------------------------------
-    # Steps 1-4: Preprocessing → Segmentation → Measurement
+    # Bounded processing resolution (aspect-ratio preserved)
     # ------------------------------------------------------------------
-    # We cannot call run_preprocessing_pipeline directly because it reads a
-    # file from disk.  We replicate what it does internally without saving to
-    # disk, using the same sub-functions it calls.
+    t_resize_start = time.perf_counter()
+    orig_w, orig_h = w, h
+    long_edge = max(orig_w, orig_h)
+    if config.max_processing_edge is not None and long_edge > config.max_processing_edge:
+        target_scale = float(config.max_processing_edge) / float(long_edge)
+        proc_w = max(16, int(round(orig_w * target_scale)))
+        proc_h = max(16, int(round(orig_h * target_scale)))
+        # Exact mean scale factor across axes (aspect ratio preserved)
+        resize_scale = ((proc_w / float(orig_w)) + (proc_h / float(orig_h))) * 0.5
+        proc_bgr = cv2.resize(image_bgr, (proc_w, proc_h), interpolation=cv2.INTER_AREA)
+        was_resized = True
+    else:
+        proc_w, proc_h = orig_w, orig_h
+        resize_scale = 1.0
+        proc_bgr = image_bgr
+        was_resized = False
+    resize_ms = (time.perf_counter() - t_resize_start) * 1000.0
+
+    # ------------------------------------------------------------------
+    # Steps 1-4: Preprocessing → Segmentation → Measurement
     # ------------------------------------------------------------------
     from src.preprocessing import (
         to_grayscale,
@@ -361,17 +474,112 @@ def analyze_image_array(
         morphological_cleanup,
     )
 
+    # ------------------------------------------------------------------
+    # Pre-check ArUco planar rectification if marker_size_mm is configured
+    # ------------------------------------------------------------------
+    t_aruco_start = time.perf_counter()
+    aruco_result = {
+        "is_calibrated": False,
+        "status": "marker_not_configured",
+        "mm_per_pixel": None,
+        "mm_per_pixel_original": None,
+        "marker_id": None,
+        "marker_size_mm": None,
+        "rectified_marker_data_url": None,
+        "calibration_quality": None,
+        "plane_rectified": False,
+        "warnings": [],
+    }
+
+    calibration_scale: Optional[float] = None
+    working_bgr = proc_bgr
+    raw_aruco: Optional[dict] = None
+
+    if config.marker_size_mm is not None:
+        raw_aruco = detect_aruco_calibration(
+            proc_bgr,
+            marker_size_mm=config.marker_size_mm,
+            dictionary_name=config.aruco_dictionary,
+        )
+        # Fallback to original resolution if downscaled image missed a small marker
+        if not raw_aruco.get("is_calibrated") and was_resized:
+            orig_aruco = detect_aruco_calibration(
+                image_bgr,
+                marker_size_mm=config.marker_size_mm,
+                dictionary_name=config.aruco_dictionary,
+            )
+            if orig_aruco.get("is_calibrated") and orig_aruco.get("marker_corners") is not None:
+                raw_aruco = orig_aruco
+                raw_aruco["marker_corners"] = orig_aruco["marker_corners"] * np.float32(resize_scale)
+                if orig_aruco.get("mm_per_pixel") is not None:
+                    raw_aruco["mm_per_pixel"] = float(orig_aruco["mm_per_pixel"]) / resize_scale
+
+        proc_mm_per_px = _safe_float(raw_aruco.get("mm_per_pixel"))
+        orig_mm_per_px = (
+            _safe_float(proc_mm_per_px * resize_scale) if proc_mm_per_px is not None else None
+        )
+        aruco_result = {
+            "is_calibrated": raw_aruco.get("is_calibrated", False),
+            "status": raw_aruco.get("status", "unknown"),
+            "mm_per_pixel": proc_mm_per_px,
+            "mm_per_pixel_original": orig_mm_per_px,
+            "marker_id": _safe_int(raw_aruco.get("marker_id")),
+            "marker_size_mm": _safe_float(config.marker_size_mm),
+            "rectified_marker_data_url": None,
+            "calibration_quality": raw_aruco.get("calibration_quality"),
+            "plane_rectified": False,
+            "warnings": list(raw_aruco.get("warnings") or []),
+        }
+        rectified = raw_aruco.get("rectified_marker")
+        if raw_aruco.get("is_calibrated") and rectified is not None:
+            aruco_result["rectified_marker_data_url"] = _image_to_png_dataurl(
+                rectified, max_edge=_PREVIEW_MAX_EDGE
+            )
+            # Apply planar homography rectification to coplanar measurement region when tilted
+            if (
+                raw_aruco.get("side_cv", 0.0) > 0.02
+                and raw_aruco.get("calibration_quality") != "poor"
+                and raw_aruco.get("marker_corners") is not None
+            ):
+                rect_max_edge = config.max_processing_edge or 2048
+                plane_rect = rectify_coplanar_image(
+                    proc_bgr,
+                    raw_aruco["marker_corners"],
+                    config.marker_size_mm,
+                    max_output_edge=rect_max_edge,
+                )
+                if plane_rect.get("applied") and plane_rect.get("rectified_image") is not None:
+                    working_bgr = plane_rect["rectified_image"]
+                    aruco_result["mm_per_pixel"] = _safe_float(plane_rect["mm_per_pixel"])
+                    aruco_result["plane_rectified"] = True
+                for w_msg in plane_rect.get("warnings", []):
+                    if w_msg not in aruco_result["warnings"]:
+                        aruco_result["warnings"].append(w_msg)
+
+        calibration_scale = aruco_result["mm_per_pixel"]
+    aruco_ms = (time.perf_counter() - t_aruco_start) * 1000.0
+
     # Step 1 sub-steps (in-memory)
-    gray = to_grayscale(image_bgr)
-    blurred = reduce_noise(gray, ksize=9)
-    enhanced = enhance_contrast(blurred, clip_limit=3.0)
-    binary = adaptive_threshold(enhanced, block_size=21, C=5)
-    crack_mask_prep = morphological_cleanup(binary)
+    t_prep_start = time.perf_counter()
+    gray = to_grayscale(working_bgr)
+    if config.segmentation_profile == "multiscale_fusion" and not config.save_to_disk:
+        # multiscale_fusion operates directly on grayscale with its own bilateral +
+        # mild CLAHE + macro-background pipeline; skip unused adaptive steps.
+        blurred = gray
+        enhanced = gray
+        binary = np.zeros_like(gray, dtype=np.uint8)
+        crack_mask_prep = binary
+    else:
+        blurred = reduce_noise(gray, ksize=9)
+        enhanced = enhance_contrast(blurred, clip_limit=3.0)
+        binary = adaptive_threshold(enhanced, block_size=21, C=5)
+        crack_mask_prep = morphological_cleanup(binary)
+    preprocessing_ms = (time.perf_counter() - t_prep_start) * 1000.0
 
     prep_results = {
         "image_name": image_name,
         "image_path": "",          # no real path in API context
-        "original": image_bgr,
+        "original": working_bgr,
         "gray": gray,
         "blurred": blurred,
         "enhanced": enhanced,
@@ -380,6 +588,7 @@ def analyze_image_array(
     }
 
     # Step 2: Segmentation
+    t_seg_start = time.perf_counter()
     seg_results = run_segmentation_pipeline(
         preprocessed_results=prep_results,
         output_dir=output_dir,
@@ -390,8 +599,10 @@ def analyze_image_array(
         segmentation_profile=config.segmentation_profile,
         save_steps=config.save_to_disk,
     )
+    segmentation_ms = (time.perf_counter() - t_seg_start) * 1000.0
 
     # Steps 3, 4A, 4B: Width, Length, Orientation
+    t_meas_start = time.perf_counter()
     meas_results = run_measurement_pipeline(
         segmentation_results=seg_results,
         output_dir=output_dir,
@@ -400,56 +611,31 @@ def analyze_image_array(
         enable_gap_closing=(config.gap_closing_ksize > 1),
         save_steps=config.save_to_disk,
     )
+    measurement_ms = (time.perf_counter() - t_meas_start) * 1000.0
 
     # ------------------------------------------------------------------
     # Step 5: Calibration
     # ------------------------------------------------------------------
-    aruco_result = {
-        "is_calibrated": False,
-        "status": "marker_not_configured",
-        "mm_per_pixel": None,
-        "marker_id": None,
-        "marker_size_mm": None,
-        "rectified_marker_data_url": None,
-    }
-
-    calibration_scale: Optional[float] = None
-
-    if config.marker_size_mm is not None:
-        # Automatic ArUco calibration
-        raw_aruco = detect_aruco_calibration(
-            image_bgr,
-            marker_size_mm=config.marker_size_mm,
-            dictionary_name=config.aruco_dictionary,
-        )
-        aruco_result = {
-            "is_calibrated": raw_aruco.get("is_calibrated", False),
-            "status": raw_aruco.get("status", "unknown"),
-            "mm_per_pixel": _safe_float(raw_aruco.get("mm_per_pixel")),
-            "marker_id": _safe_int(raw_aruco.get("marker_id")),
-            "marker_size_mm": _safe_float(config.marker_size_mm),
-            "rectified_marker_data_url": None,
-        }
-        if raw_aruco.get("is_calibrated") and raw_aruco.get("rectified_marker") is not None:
-            aruco_result["rectified_marker_data_url"] = _gray_to_png_dataurl(
-                raw_aruco["rectified_marker"], max_edge=_PREVIEW_MAX_EDGE
-            )
-        calibration_scale = aruco_result["mm_per_pixel"]
-    else:
-        # Manual / reference-based calibration
-        calibration_scale = get_calibration_scale(
+    if config.marker_size_mm is None:
+        # Manual / reference-based calibration (defined in original image pixels)
+        orig_calibration_scale = get_calibration_scale(
             mm_per_pixel=config.mm_per_pixel,
             reference_length_mm=config.reference_length_mm,
             reference_length_px=config.reference_length_px,
         )
-        if calibration_scale is not None:
+        if orig_calibration_scale is not None:
+            calibration_scale = float(orig_calibration_scale) / resize_scale
             aruco_result = {
                 "is_calibrated": True,
                 "status": "manual_scale",
                 "mm_per_pixel": _safe_float(calibration_scale),
+                "mm_per_pixel_original": _safe_float(orig_calibration_scale),
                 "marker_id": None,
                 "marker_size_mm": None,
                 "rectified_marker_data_url": None,
+                "calibration_quality": "manual",
+                "plane_rectified": False,
+                "warnings": [],
             }
 
     if calibration_scale is not None:
@@ -458,7 +644,7 @@ def analyze_image_array(
             # Merge ArUco detection metadata into the calibration sub-dict
             meas_results.setdefault("calibration", {}).update(aruco_result)
         else:
-            meas_results.setdefault("calibration", {})["status"] = "manual_scale"
+            meas_results.setdefault("calibration", {}).update(aruco_result)
 
     # ------------------------------------------------------------------
     # Build JSON-safe response
@@ -469,16 +655,26 @@ def analyze_image_array(
         "is_calibrated": bool(calibration_sub.get("is_calibrated", False)),
         "status": str(calibration_sub.get("status", "not_calibrated")),
         "mm_per_pixel": _safe_float(calibration_sub.get("mm_per_pixel")),
+        "mm_per_pixel_original": _safe_float(calibration_sub.get("mm_per_pixel_original")),
         "marker_id": _safe_int(calibration_sub.get("marker_id")),
         "marker_size_mm": _safe_float(calibration_sub.get("marker_size_mm")),
+        "calibration_quality": calibration_sub.get("calibration_quality"),
+        "plane_rectified": bool(calibration_sub.get("plane_rectified", False)),
+        "warnings": list(calibration_sub.get("warnings") or []),
     }
 
     # Per-component list
     # Length pipeline: components have keys id, length_px, skeleton_pixels,
     #                  mask_area, centroid, bbox
     # calibrate_measurements adds length_mm when calibrated.
+    raw_components = meas_results.get("components", [])
+    morph_annotations, morph_breakdown = classify_component_morphology(
+        meas_results.get("closed_mask", seg_results["final_mask"]),
+        raw_components,
+        meas_results.get("dist_transform"),
+    )
     components_out = []
-    for comp in meas_results.get("components", []):
+    for idx, comp in enumerate(raw_components):
         comp_dict: dict = {
             "id": _safe_int(comp.get("id")),
             "length_px": _safe_float(comp.get("length_px")),
@@ -491,27 +687,48 @@ def analyze_image_array(
             "bbox_w": _safe_int(comp["bbox"][2]) if comp.get("bbox") else None,
             "bbox_h": _safe_int(comp["bbox"][3]) if comp.get("bbox") else None,
         }
+        if idx < len(morph_annotations):
+            comp_dict.update(morph_annotations[idx])
         if "length_mm" in comp:
             comp_dict["length_mm"] = _safe_float(comp["length_mm"])
         components_out.append(comp_dict)
+
+    import platform
+    import socket
 
     summary: dict = {
         # Segmentation
         "crack_coverage_percent": _safe_float(seg_results.get("crack_percent")),
         "crack_pixels": _safe_int(seg_results.get("crack_pixels")),
+        "exposure_condition": str(config.exposure_condition),
+        "gap_closing_method": str(meas_results.get("gap_closing_method", "directional")),
+        "processing_device": {
+            "hostname": socket.gethostname(),
+            "architecture": platform.machine(),
+            "platform": platform.platform(),
+            "python_version": platform.python_version(),
+            "opencv_version": getattr(cv2, "__version__", "unknown"),
+        },
         # Width (Step 3)
         "max_width_px": _safe_float(meas_results.get("max_width_px")),
         "mean_width_px": _safe_float(meas_results.get("mean_width_px")),
         "median_width_px": _safe_float(meas_results.get("median_width_px")),
         "std_width_px": _safe_float(meas_results.get("std_width_px")),
+        "interior_mean_width_px": _safe_float(meas_results.get("interior_mean_width_px")),
+        "interior_median_width_px": _safe_float(meas_results.get("interior_median_width_px")),
+        "junction_excluded_max_width_px": _safe_float(meas_results.get("junction_excluded_max_width_px")),
         "skeleton_points": _safe_int(meas_results.get("skeleton_points")),
         # Length (Step 4A)
         "total_length_px": _safe_float(meas_results.get("total_length_px")),
+        "observed_length_px": _safe_float(meas_results.get("observed_length_px")),
+        "reconstructed_gap_length_px": _safe_float(meas_results.get("reconstructed_gap_length_px")),
         "component_count": _safe_int(meas_results.get("component_count")),
         "raw_component_count": _safe_int(meas_results.get("raw_component_count")),
         # Orientation (Step 4B)
         "dominant_angle_deg": _safe_float(meas_results.get("dominant_angle_deg")),
         "dominant_type": str(meas_results.get("dominant_type", "Undetermined")),
+        # Heuristic component morphology breakdown (preserves all regions)
+        "morphology_breakdown": morph_breakdown,
         # Calibration: mm values only present when calibrated
         "calibration": calibration_out,
     }
@@ -528,14 +745,16 @@ def analyze_image_array(
     # Previews sent via JSON are scaled to ≤ PREVIEW_MAX_EDGE on their
     # longest side so payload size stays manageable.
     # ------------------------------------------------------------------
-    overlay_bgr = seg_results.get("overlay")          # BGR, full resolution
+    t_vis_start = time.perf_counter()
+    overlay_bgr = seg_results.get("overlay")          # BGR, processing resolution
     final_mask = seg_results.get("final_mask")         # grayscale
     width_vis_bgr = meas_results.get("width_vis")     # BGR heatmap
     length_vis_bgr = meas_results.get("length_vis")   # BGR annotated
     orient_vis_bgr = meas_results.get("orientation_vis")  # BGR PCA
 
+    original_vis_src = proc_bgr if (was_resized and max(proc_w, proc_h) <= _PREVIEW_MAX_EDGE) else image_bgr
     visuals: dict = {
-        "original": _bgr_to_png_dataurl(image_bgr, max_edge=_PREVIEW_MAX_EDGE),
+        "original": _bgr_to_png_dataurl(original_vis_src, max_edge=_PREVIEW_MAX_EDGE),
         "crack_mask": _gray_to_png_dataurl(final_mask, max_edge=_PREVIEW_MAX_EDGE),
         "overlay": _bgr_to_png_dataurl(overlay_bgr, max_edge=_PREVIEW_MAX_EDGE),
         "width_heatmap": _bgr_to_png_dataurl(width_vis_bgr, max_edge=_PREVIEW_MAX_EDGE),
@@ -543,11 +762,66 @@ def analyze_image_array(
         "orientation_map": _bgr_to_png_dataurl(orient_vis_bgr, max_edge=_PREVIEW_MAX_EDGE),
         "rectified_marker": aruco_result.get("rectified_marker_data_url"),
     }
+    visual_encoding_ms = (time.perf_counter() - t_vis_start) * 1000.0
+
+    # ------------------------------------------------------------------
+    # Consequence evaluation (Phase 1)
+    # ------------------------------------------------------------------
+    t_cons_start = time.perf_counter()
+    calibrated_max_w_mm = _safe_float(meas_results.get("max_width_mm"))
+    calibrated_mean_w_mm = _safe_float(meas_results.get("mean_width_mm"))
+    calibrated_len_mm = _safe_float(meas_results.get("total_length_mm"))
+    total_len_px = _safe_float(meas_results.get("total_length_px"))
+    dom_angle = _safe_float(meas_results.get("dominant_angle_deg"))
+    dom_type = str(meas_results.get("dominant_type", "Undetermined"))
+
+    consequences = evaluate_crack_consequences(
+        max_width_mm=calibrated_max_w_mm,
+        mean_width_mm=calibrated_mean_w_mm,
+        length_mm=calibrated_len_mm,
+        total_length_px=total_len_px,
+        orientation_deg=dom_angle,
+        orientation_type=dom_type,
+        exposure_condition=config.exposure_condition,
+        observations=config.user_observations,
+    )
+    consequences_ms = (time.perf_counter() - t_cons_start) * 1000.0
+    total_ms = (time.perf_counter() - t_total_start) * 1000.0
+
+    processing_dimensions = {
+        "width": proc_w,
+        "height": proc_h,
+        "resize_scale": round(float(resize_scale), 6),
+        "was_resized": was_resized,
+        "max_processing_edge": config.max_processing_edge,
+    }
+    summary["processing_resolution"] = {
+        "original_width": orig_w,
+        "original_height": orig_h,
+        "processing_width": proc_w,
+        "processing_height": proc_h,
+        "resize_scale": round(float(resize_scale), 6),
+        "was_resized": was_resized,
+        "max_processing_edge": config.max_processing_edge,
+        "coordinate_space": "processing_image",
+    }
+    summary["timings_ms"] = {
+        "resize_ms": round(resize_ms, 2),
+        "aruco_calibration_ms": round(aruco_ms, 2),
+        "preprocessing_ms": round(preprocessing_ms, 2),
+        "segmentation_ms": round(segmentation_ms, 2),
+        "measurement_ms": round(measurement_ms, 2),
+        "visual_encoding_ms": round(visual_encoding_ms, 2),
+        "consequences_ms": round(consequences_ms, 2),
+        "total_ms": round(total_ms, 2),
+    }
 
     return {
         "image_name": image_name,
-        "dimensions": {"width": w, "height": h},
+        "dimensions": {"width": orig_w, "height": orig_h},
+        "processing_dimensions": processing_dimensions,
         "summary": summary,
         "components": components_out,
         "visuals": visuals,
+        "consequences": consequences,
     }

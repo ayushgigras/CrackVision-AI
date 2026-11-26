@@ -117,6 +117,10 @@ def measure_crack_widths(crack_mask: np.ndarray,
             'mean_width_px': 0.0,
             'median_width_px': 0.0,
             'std_width_px': 0.0,
+            'interior_mean_width_px': 0.0,
+            'interior_median_width_px': 0.0,
+            'interior_point_count': 0,
+            'junction_excluded_max_width_px': 0.0,
             'skeleton_points': 0,
             'max_width_coords': (0, 0),
             'width_map': empty_map,
@@ -139,6 +143,10 @@ def measure_crack_widths(crack_mask: np.ndarray,
             'mean_width_px': 0.0,
             'median_width_px': 0.0,
             'std_width_px': 0.0,
+            'interior_mean_width_px': 0.0,
+            'interior_median_width_px': 0.0,
+            'interior_point_count': 0,
+            'junction_excluded_max_width_px': 0.0,
             'skeleton_points': 0,
             'max_width_coords': (0, 0),
             'width_map': np.zeros_like(crack_mask, dtype=np.float32),
@@ -155,6 +163,29 @@ def measure_crack_widths(crack_mask: np.ndarray,
     mean_w = float(np.mean(widths_array))
     median_w = float(np.median(widths_array))
     std_w = float(np.std(widths_array))
+
+    # Classify 8-connected skeleton degree to separate interior points (deg==2)
+    # from endpoints (deg<=1) and branch junctions (deg>=3).
+    skel_u8 = skeleton_mask.astype(np.uint8)
+    neighbor_kernel = np.ones((3, 3), dtype=np.uint8)
+    neighbor_kernel[1, 1] = 0
+    degree_map = cv2.filter2D(skel_u8, cv2.CV_16S, neighbor_kernel, borderType=cv2.BORDER_CONSTANT)
+
+    interior_mask = skeleton_mask & (degree_map == 2)
+    interior_count = int(np.sum(interior_mask))
+    if interior_count > 0:
+        interior_widths = width_map[interior_mask]
+        interior_mean_w = float(np.mean(interior_widths))
+        interior_median_w = float(np.median(interior_widths))
+    else:
+        interior_mean_w = mean_w
+        interior_median_w = median_w
+
+    non_junction_mask = skeleton_mask & (degree_map <= 2)
+    if np.any(non_junction_mask):
+        junction_excluded_max_w = float(np.max(width_map[non_junction_mask]))
+    else:
+        junction_excluded_max_w = max_w
     
     # Location of maximum width
     max_idx = np.argmax(widths_array)
@@ -171,6 +202,10 @@ def measure_crack_widths(crack_mask: np.ndarray,
         'mean_width_px': mean_w,
         'median_width_px': median_w,
         'std_width_px': std_w,
+        'interior_mean_width_px': interior_mean_w,
+        'interior_median_width_px': interior_median_w,
+        'interior_point_count': interior_count,
+        'junction_excluded_max_width_px': junction_excluded_max_w,
         'skeleton_points': skeleton_count,
         'max_width_coords': max_coords,
         'width_map': width_map,
@@ -231,11 +266,171 @@ def create_width_visualization_image(original_bgr: np.ndarray,
 # STEP 4A: CRACK LENGTH MEASUREMENT ONLY
 # ==============================================================================
 
+def _compute_skeleton_length_components(eval_mask_bin: np.ndarray, skel_bool: np.ndarray) -> tuple[float, list[dict]]:
+    """Measure 8-connected skeleton path length per connected component (vectorized)."""
+    num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(eval_mask_bin, connectivity=8)
+    if num_labels <= 1 or not np.any(skel_bool):
+        return 0.0, []
+
+    skel_labels = labels[skel_bool]
+    skel_counts = np.bincount(skel_labels, minlength=num_labels)
+
+    diag_w = 1.41421356
+    h_mask = skel_bool[:, :-1] & skel_bool[:, 1:]
+    v_mask = skel_bool[:-1, :] & skel_bool[1:, :]
+    d1_mask = skel_bool[:-1, :-1] & skel_bool[1:, 1:]
+    d2_mask = skel_bool[:-1, 1:] & skel_bool[1:, :-1]
+
+    h_counts = np.bincount(labels[:, :-1][h_mask], minlength=num_labels) if np.any(h_mask) else np.zeros(num_labels, dtype=np.int64)
+    v_counts = np.bincount(labels[:-1, :][v_mask], minlength=num_labels) if np.any(v_mask) else np.zeros(num_labels, dtype=np.int64)
+    d1_counts = np.bincount(labels[:-1, :-1][d1_mask], minlength=num_labels) if np.any(d1_mask) else np.zeros(num_labels, dtype=np.int64)
+    d2_counts = np.bincount(labels[:-1, 1:][d2_mask], minlength=num_labels) if np.any(d2_mask) else np.zeros(num_labels, dtype=np.int64)
+
+    edge_counts = h_counts + v_counts + d1_counts + d2_counts
+    edge_lengths = (h_counts + v_counts).astype(np.float64) + (d1_counts + d2_counts).astype(np.float64) * diag_w
+
+    components = []
+    total_length = 0.0
+    comp_idx = 1
+
+    active_labels = np.where(skel_counts[1:] > 0)[0] + 1
+    for label in active_labels:
+        skel_pts_count = int(skel_counts[label])
+        if skel_pts_count == 1:
+            comp_len = 1.0
+        elif int(edge_counts[label]) == 0:
+            comp_len = float(skel_pts_count)
+        else:
+            comp_len = float(edge_lengths[label])
+
+        total_length += comp_len
+        bx = int(stats[label, cv2.CC_STAT_LEFT])
+        by = int(stats[label, cv2.CC_STAT_TOP])
+        bw = int(stats[label, cv2.CC_STAT_WIDTH])
+        bh = int(stats[label, cv2.CC_STAT_HEIGHT])
+        area = int(stats[label, cv2.CC_STAT_AREA])
+        cx, cy = float(centroids[label][0]), float(centroids[label][1])
+        components.append({
+            'id': comp_idx,
+            'length_px': comp_len,
+            'skeleton_pixels': skel_pts_count,
+            'mask_area': area,
+            'centroid': (cx, cy),
+            'bbox': (bx, by, bw, bh),
+        })
+        comp_idx += 1
+
+    return total_length, components
+
+
+def _bridge_collinear_skeleton_gaps(
+    raw_skeleton: np.ndarray,
+    raw_mask_bin: np.ndarray,
+    max_gap_px: float = 8.0,
+    min_cos_angle: float = 0.866,
+    trace_steps: int = 8,
+) -> tuple[np.ndarray, np.ndarray, list[dict]]:
+    """Bridge only geometrically aligned, facing skeleton endpoints across distinct components."""
+    skel_bool = raw_skeleton > 0
+    closed_mask = (raw_mask_bin * 255).astype(np.uint8)
+    bridged_skel = raw_skeleton.copy()
+    if not np.any(skel_bool) or max_gap_px <= 1.0:
+        return closed_mask, bridged_skel, []
+
+    _, raw_labels, _, _ = cv2.connectedComponentsWithStats(raw_mask_bin, connectivity=8)
+    skel_u8 = skel_bool.astype(np.uint8)
+    nbr_kernel = np.ones((3, 3), dtype=np.uint8)
+    nbr_kernel[1, 1] = 0
+    degree_map = cv2.filter2D(skel_u8, cv2.CV_16S, nbr_kernel, borderType=cv2.BORDER_CONSTANT)
+
+    ep_ys, ep_xs = np.where(skel_bool & (degree_map == 1))
+    if len(ep_ys) < 2:
+        return closed_mask, bridged_skel, []
+
+    pts_set = set(zip(*np.where(skel_bool)))
+    nbrs_8 = [(-1, -1), (-1, 0), (-1, 1), (0, -1), (0, 1), (1, -1), (1, 0), (1, 1)]
+
+    endpoints = []
+    for ey, ex in zip(ep_ys, ep_xs):
+        comp_id = int(raw_labels[ey, ex])
+        if comp_id == 0:
+            continue
+        # Walk inward along skeleton up to trace_steps to estimate outward tip tangent
+        curr = (int(ey), int(ex))
+        visited = {curr}
+        for _ in range(trace_steps):
+            next_pt = None
+            for dy, dx in nbrs_8:
+                cand = (curr[0] + dy, curr[1] + dx)
+                if cand in pts_set and cand not in visited and raw_labels[cand[0], cand[1]] == comp_id:
+                    next_pt = cand
+                    break
+            if next_pt is None:
+                break
+            visited.add(next_pt)
+            curr = next_pt
+        vy = float(ey - curr[0])
+        vx = float(ex - curr[1])
+        norm = float(np.hypot(vx, vy))
+        if norm < 1e-6:
+            continue
+        endpoints.append({
+            'y': int(ey),
+            'x': int(ex),
+            'comp_id': comp_id,
+            'vx': vx / norm,
+            'vy': vy / norm,
+        })
+
+    candidates = []
+    n_ep = len(endpoints)
+    if n_ep >= 2:
+        from scipy.spatial import cKDTree
+
+        coords = np.array([(ep['x'], ep['y']) for ep in endpoints], dtype=np.float64)
+        tree = cKDTree(coords)
+        for i, j in tree.query_pairs(r=max_gap_px):
+            a = endpoints[i]
+            b = endpoints[j]
+            if a['comp_id'] == b['comp_id']:
+                continue
+            dx = float(b['x'] - a['x'])
+            dy = float(b['y'] - a['y'])
+            dist = float(np.hypot(dx, dy))
+            if dist < 1.0 or dist > max_gap_px:
+                continue
+            ux, uy = dx / dist, dy / dist
+            cos_a = a['vx'] * ux + a['vy'] * uy
+            cos_b = b['vx'] * (-ux) + b['vy'] * (-uy)
+            if cos_a >= min_cos_angle and cos_b >= min_cos_angle:
+                candidates.append((dist, i, j))
+
+    candidates.sort(key=lambda item: item[0])
+    used = set()
+    bridged_segments = []
+    for dist, i, j in candidates:
+        if i in used or j in used:
+            continue
+        used.add(i)
+        used.add(j)
+        a, b = endpoints[i], endpoints[j]
+        cv2.line(bridged_skel, (a['x'], a['y']), (b['x'], b['y']), 255, thickness=1, lineType=cv2.LINE_8)
+        cv2.line(closed_mask, (a['x'], a['y']), (b['x'], b['y']), 255, thickness=1, lineType=cv2.LINE_8)
+        bridged_segments.append({
+            'from': (a['x'], a['y']),
+            'to': (b['x'], b['y']),
+            'gap_px': round(dist, 3),
+        })
+
+    return closed_mask, bridged_skel, bridged_segments
+
+
 def measure_crack_lengths(crack_mask: np.ndarray,
                           skeleton: np.ndarray = None,
                           gap_closing_ksize: int = 7,
                           gap_closing_iters: int = 1,
-                          enable_gap_closing: bool = True) -> dict:
+                          enable_gap_closing: bool = True,
+                          gap_closing_method: str = "directional") -> dict:
     """
     Calculate total crack length and per-component crack lengths in pixels from the skeleton.
     
@@ -273,6 +468,10 @@ def measure_crack_lengths(crack_mask: np.ndarray,
         empty_mask = np.zeros((1, 1), dtype=np.uint8) if crack_mask is None else np.zeros_like(crack_mask)
         return {
             'total_length_px': 0.0,
+            'observed_length_px': 0.0,
+            'reconstructed_gap_length_px': 0.0,
+            'bridged_segments': [],
+            'gap_closing_method': gap_closing_method if enable_gap_closing else 'none',
             'component_count': 0,
             'raw_component_count': 0,
             'components': [],
@@ -283,89 +482,52 @@ def measure_crack_lengths(crack_mask: np.ndarray,
         }
         
     raw_mask_bin = (crack_mask > 127).astype(np.uint8)
+    raw_skeleton = skeleton if skeleton is not None else compute_skeleton(crack_mask)
     
-    # Count raw components before gap closing
+    # Count raw components and measure observed (unbridged) length first
     num_raw_labels, _, _, _ = cv2.connectedComponentsWithStats(raw_mask_bin, connectivity=8)
     raw_component_count = max(0, num_raw_labels - 1)
-    
-    # Morphological gap-closing (conservative)
+    observed_length_px, raw_components = _compute_skeleton_length_components(
+        raw_mask_bin, raw_skeleton > 0
+    )
+
+    bridged_segments = []
     if enable_gap_closing and gap_closing_ksize > 1:
-        kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (gap_closing_ksize, gap_closing_ksize))
-        closed_mask = cv2.morphologyEx(raw_mask_bin * 255, cv2.MORPH_CLOSE, kernel, iterations=gap_closing_iters)
-        # Recalculate skeleton on the closed mask
-        recalculated_skeleton = compute_skeleton(closed_mask)
-        eval_mask_bin = (closed_mask > 127).astype(np.uint8)
+        if gap_closing_method == "morphological":
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (gap_closing_ksize, gap_closing_ksize))
+            closed_mask = cv2.morphologyEx(raw_mask_bin * 255, cv2.MORPH_CLOSE, kernel, iterations=gap_closing_iters)
+            recalculated_skeleton = compute_skeleton(closed_mask)
+            eval_mask_bin = (closed_mask > 127).astype(np.uint8)
+            total_length, components = _compute_skeleton_length_components(
+                eval_mask_bin, recalculated_skeleton > 0
+            )
+        else:
+            closed_mask, recalculated_skeleton, bridged_segments = _bridge_collinear_skeleton_gaps(
+                raw_skeleton, raw_mask_bin, max_gap_px=float(gap_closing_ksize + 4)
+            )
+            eval_mask_bin = (closed_mask > 127).astype(np.uint8)
+            total_length, components = _compute_skeleton_length_components(
+                eval_mask_bin, recalculated_skeleton > 0
+            )
     else:
         closed_mask = crack_mask.copy()
-        recalculated_skeleton = skeleton if skeleton is not None else compute_skeleton(crack_mask)
-        eval_mask_bin = raw_mask_bin
-        
-    skel_bool = recalculated_skeleton > 0
+        recalculated_skeleton = raw_skeleton
+        total_length, components = observed_length_px, raw_components
+
+    reconstructed_gap_length_px = max(0.0, float(total_length - observed_length_px))
+    component_count = len(components)
     
-    # Label connected components on the evaluated mask
-    num_labels, labels, stats, centroids = cv2.connectedComponentsWithStats(eval_mask_bin, connectivity=8)
-    
-    # 4 forward directions for undirected edge counting: (dy, dx, distance)
-    fwd_dirs = [
-        (0, 1, 1.0),
-        (1, 0, 1.0),
-        (1, 1, 1.41421356),
-        (1, -1, 1.41421356),
-    ]
-    
-    components = []
-    total_length = 0.0
-    comp_idx = 1
-    
-    for label in range(1, num_labels):
-        comp_skel_mask = (labels == label) & skel_bool
-        ys, xs = np.where(comp_skel_mask)
-        skel_pts_count = len(ys)
-        
-        if skel_pts_count == 0:
-            continue
-            
-        pts_set = set(zip(ys, xs))
-        comp_len = 0.0
-        edges_found = 0
-        
-        if skel_pts_count == 1:
-            comp_len = 1.0
-        else:
-            for y, x in zip(ys, xs):
-                for dy, dx, weight in fwd_dirs:
-                    if (y + dy, x + dx) in pts_set:
-                        comp_len += weight
-                        edges_found += 1
-            if edges_found == 0:
-                comp_len = float(skel_pts_count)
-                
-        total_length += comp_len
-        
-        bx = int(stats[label, cv2.CC_STAT_LEFT])
-        by = int(stats[label, cv2.CC_STAT_TOP])
-        bw = int(stats[label, cv2.CC_STAT_WIDTH])
-        bh = int(stats[label, cv2.CC_STAT_HEIGHT])
-        area = int(stats[label, cv2.CC_STAT_AREA])
-        cx, cy = float(centroids[label][0]), float(centroids[label][1])
-        
-        components.append({
-            'id': comp_idx,
-            'length_px': comp_len,
-            'skeleton_pixels': skel_pts_count,
-            'mask_area': area,
-            'centroid': (cx, cy),
-            'bbox': (bx, by, bw, bh),
-        })
-        comp_idx += 1
-        
     if enable_gap_closing and gap_closing_ksize > 1:
-        print(f"[INFO] Step 4A Gap Closing: {raw_component_count} raw component(s) -> {len(components)} continuous component(s) (kernel={gap_closing_ksize}x{gap_closing_ksize}, iters={gap_closing_iters})")
-    print(f"[OK] Length calculation completed: {len(components)} components | Total Length: {total_length:.2f} px")
+        print(f"[INFO] Step 4A Gap Bridging ({gap_closing_method}): {raw_component_count} raw component(s) -> {component_count} continuous component(s) (bridges={len(bridged_segments)})")
+    print(f"[OK] Length calculation completed: {component_count} components | Total Length: {total_length:.2f} px (observed: {observed_length_px:.2f} px)")
     
     return {
-        'total_length_px': total_length,
-        'component_count': len(components),
+        'total_length_px': float(total_length),
+        'observed_length_px': float(observed_length_px),
+        'reconstructed_gap_length_px': float(reconstructed_gap_length_px),
+        'bridged_segments': bridged_segments,
+        'gap_closing_method': gap_closing_method if enable_gap_closing else 'none',
+        'component_count': component_count,
         'raw_component_count': raw_component_count,
         'components': components,
         'closed_mask': closed_mask,
@@ -373,6 +535,61 @@ def measure_crack_lengths(crack_mask: np.ndarray,
         'gap_closing_ksize': gap_closing_ksize if enable_gap_closing else 0,
         'gap_closing_iters': gap_closing_iters if enable_gap_closing else 0,
     }
+
+
+def _draw_responsive_hud(
+    vis: np.ndarray,
+    lines: list[str],
+    border_color: tuple[int, int, int],
+) -> None:
+    """Draw a top-left HUD banner that scales/wraps to fit vis width without clipping."""
+    img_h, img_w = vis.shape[:2]
+    max_box_w = max(80, img_w - 16)
+    font = cv2.FONT_HERSHEY_SIMPLEX
+    font_scale = 0.56
+    thickness = 2
+
+    while font_scale > 0.32:
+        max_tw = max(cv2.getTextSize(line, font, font_scale, thickness)[0][0] for line in lines)
+        if max_tw + 16 <= max_box_w:
+            break
+        font_scale -= 0.04
+        if font_scale < 0.46:
+            thickness = 1
+
+    wrapped: list[str] = []
+    for line in lines:
+        tw = cv2.getTextSize(line, font, font_scale, thickness)[0][0]
+        if tw + 16 <= max_box_w:
+            wrapped.append(line)
+        else:
+            words = line.split(" ")
+            cur = ""
+            for w in words:
+                cand = f"{cur} {w}".strip()
+                if cv2.getTextSize(cand, font, font_scale, thickness)[0][0] + 16 <= max_box_w or not cur:
+                    cur = cand
+                else:
+                    wrapped.append(cur)
+                    cur = w
+            if cur:
+                wrapped.append(cur)
+
+    line_sizes = [cv2.getTextSize(l, font, font_scale, thickness)[0] for l in wrapped]
+    box_w = min(max_box_w, max((sz[0] for sz in line_sizes), default=40) + 16)
+    line_h = max((sz[1] for sz in line_sizes), default=10)
+    line_gap = 6
+    box_h = min(img_h - 12, 12 + len(wrapped) * line_h + max(0, len(wrapped) - 1) * line_gap)
+
+    cv2.rectangle(vis, (8, 6), (8 + box_w, 6 + box_h), (16, 16, 16), -1)
+    cv2.rectangle(vis, (8, 6), (8 + box_w, 6 + box_h), border_color, 2)
+
+    y_cursor = 6 + 6 + line_h
+    for l in wrapped:
+        if y_cursor > img_h - 6:
+            break
+        cv2.putText(vis, l, (16, y_cursor), font, font_scale, (0, 255, 255), thickness, cv2.LINE_AA)
+        y_cursor += line_h + line_gap
 
 
 def create_length_visualization_image(original_bgr: np.ndarray,
@@ -411,23 +628,29 @@ def create_length_visualization_image(original_bgr: np.ndarray,
     mask_bin = (crack_mask > 127).astype(np.uint8)
     num_labels, labels, _, _ = cv2.connectedComponentsWithStats(mask_bin, connectivity=8)
     skel_bool = skeleton > 0
-    
+
     kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3))
-    
-    # 1. Draw colored skeleton paths
-    actual_idx = 1
-    for label in range(1, num_labels):
-        comp_skel_mask = (labels == label) & skel_bool
-        if not np.any(comp_skel_mask):
-            continue
-            
-        color = PALETTE[(actual_idx - 1) % len(PALETTE)]
-        dilated = cv2.dilate(comp_skel_mask.astype(np.uint8), kernel, iterations=1) > 0
-        vis[dilated] = color
-        actual_idx += 1
-        
-    # 2. Collision-free badge placement with leader lines
+
+    # 1. Draw colored skeleton paths in a single vectorized pass
+    if num_labels > 1 and np.any(skel_bool):
+        skel_counts = np.bincount(labels[skel_bool], minlength=num_labels)
+        active_labels = np.where(skel_counts[1:] > 0)[0] + 1
+        palette_lut = np.zeros((num_labels, 3), dtype=np.uint8)
+        for actual_idx, lbl in enumerate(active_labels, start=1):
+            palette_lut[lbl] = PALETTE[(actual_idx - 1) % len(PALETTE)]
+        # Map skeleton pixels to label IDs, dilate label map via max-filter (cv2.dilate), then colorize
+        skel_label_img = np.where(skel_bool, labels, 0).astype(np.int32)
+        dilated_labels = cv2.dilate(skel_label_img.astype(np.float32), kernel, iterations=1).astype(np.int32)
+        dilated_mask = dilated_labels > 0
+        vis[dilated_mask] = palette_lut[np.clip(dilated_labels[dilated_mask], 0, num_labels - 1)]
+
+    # 2. Collision-free badge placement with leader lines (cap to top 25 longest components for readability & speed)
     placed_boxes = []  # list of (x1, y1, x2, y2)
+    badge_components = (
+        sorted(components, key=lambda c: c['length_px'], reverse=True)[:25]
+        if len(components) > 25
+        else components
+    )
     
     candidate_offsets = [
         (14, -14),
@@ -452,7 +675,7 @@ def create_length_visualization_image(original_bgr: np.ndarray,
         (-70, 35),
     ]
     
-    for c in components:
+    for c in badge_components:
         idx = c['id']
         color = PALETTE[(idx - 1) % len(PALETTE)]
         cx, cy = c['centroid']
@@ -534,17 +757,19 @@ def create_length_visualization_image(original_bgr: np.ndarray,
         tx = bx + 5
         ty = by + th + 4
         cv2.putText(vis, badge_text, (tx, ty), cv2.FONT_HERSHEY_SIMPLEX, font_scale, (255, 255, 255), thickness, cv2.LINE_AA)
-        
-    # Top HUD banner with overall length summary
+
+    # Top HUD banner with overall length summary (responsive, unclipped)
     if raw_component_count is not None and raw_component_count != len(components):
-        hud_text = f"Total Crack Length: {total_length_px:.1f} px  |  Components: {len(components)} (Raw: {raw_component_count}, Gap-Closed)"
+        hud_lines = [
+            f"Length: {total_length_px:.1f} px",
+            f"Comps: {len(components)} (Raw: {raw_component_count}, Bridged)",
+        ]
     else:
-        hud_text = f"Total Crack Length: {total_length_px:.1f} px  |  Components: {len(components)}"
-        
-    (hw, hh), _ = cv2.getTextSize(hud_text, cv2.FONT_HERSHEY_SIMPLEX, 0.58, 2)
-    cv2.rectangle(vis, (10, 8), (10 + hw + 20, 8 + hh + 16), (20, 20, 20), -1)
-    cv2.rectangle(vis, (10, 8), (10 + hw + 20, 8 + hh + 16), (0, 200, 255), 2)
-    cv2.putText(vis, hud_text, (20, 8 + hh + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 255, 255), 2, cv2.LINE_AA)
+        hud_lines = [
+            f"Length: {total_length_px:.1f} px | Comps: {len(components)}",
+        ]
+
+    _draw_responsive_hud(vis, hud_lines, (0, 200, 255))
     
     return vis
 
@@ -658,22 +883,28 @@ def measure_crack_orientations(crack_mask: np.ndarray,
     components = []
     comp_idx = 1
     
-    all_xs = []
-    all_ys = []
-    
+    all_xs_parts = []
+    all_ys_parts = []
+
     for label in range(1, num_labels):
-        area = stats[label, cv2.CC_STAT_AREA]
+        area = int(stats[label, cv2.CC_STAT_AREA])
         if area < min_points:
             continue
-            
-        ys, xs = np.where(labels == label)
+
+        bx = int(stats[label, cv2.CC_STAT_LEFT])
+        by = int(stats[label, cv2.CC_STAT_TOP])
+        bw = int(stats[label, cv2.CC_STAT_WIDTH])
+        bh = int(stats[label, cv2.CC_STAT_HEIGHT])
+        ry, rx = np.where(labels[by:by + bh, bx:bx + bw] == label)
+        xs = rx + bx
+        ys = ry + by
         pts = np.column_stack((xs, ys))
-        
-        all_xs.extend(xs)
-        all_ys.extend(ys)
-        
+
+        all_xs_parts.append(xs)
+        all_ys_parts.append(ys)
+
         pca_res = compute_pca_orientation(pts)
-        
+
         components.append({
             'id': comp_idx,
             'angle_deg': pca_res['angle_deg'],
@@ -683,8 +914,15 @@ def measure_crack_orientations(crack_mask: np.ndarray,
             'points_count': len(pts),
         })
         comp_idx += 1
-        
+
     # Dominant orientation across all crack pixels (PCA on full crack mask)
+    if all_xs_parts:
+        all_xs = np.concatenate(all_xs_parts)
+        all_ys = np.concatenate(all_ys_parts)
+    else:
+        all_xs = np.array([], dtype=np.intp)
+        all_ys = np.array([], dtype=np.intp)
+
     if len(all_xs) >= 3:
         all_pts = np.column_stack((all_xs, all_ys))
         overall_pca = compute_pca_orientation(all_pts)
@@ -806,12 +1044,12 @@ def create_orientation_visualization_image(original_bgr: np.ndarray,
         cv2.rectangle(vis, (bx - 4, by - bh - 4), (bx + bw + 4, by + 4), AXIS_COLOR, 1, cv2.LINE_AA)
         cv2.putText(vis, badge, (bx, by), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (255, 255, 255), 1, cv2.LINE_AA)
 
-    # --- Top HUD banner ---
-    hud_text = f"Dominant Orientation: {dom_angle:.1f}deg ({dom_type})  |  PCA Comps: {n_comps}"
-    (hw, hh), _ = cv2.getTextSize(hud_text, cv2.FONT_HERSHEY_SIMPLEX, 0.60, 2)
-    cv2.rectangle(vis, (10, 8), (10 + hw + 20, 8 + hh + 16), (10, 10, 10), -1)
-    cv2.rectangle(vis, (10, 8), (10 + hw + 20, 8 + hh + 16), (255, 128, 0), 2)
-    cv2.putText(vis, hud_text, (20, 8 + hh + 8), cv2.FONT_HERSHEY_SIMPLEX, 0.60, (0, 255, 255), 2, cv2.LINE_AA)
+    # --- Top HUD banner (responsive, unclipped) ---
+    _draw_responsive_hud(
+        vis,
+        [f"Orientation: {dom_angle:.1f}deg ({dom_type})", f"PCA Comps: {n_comps}"],
+        (255, 128, 0),
+    )
 
     return vis
 
@@ -901,10 +1139,18 @@ def run_measurement_pipeline(segmentation_results: dict,
         'mean_width_px':              width_stats['mean_width_px'],
         'median_width_px':            width_stats['median_width_px'],
         'std_width_px':               width_stats['std_width_px'],
+        'interior_mean_width_px':     width_stats['interior_mean_width_px'],
+        'interior_median_width_px':   width_stats['interior_median_width_px'],
+        'interior_point_count':       width_stats['interior_point_count'],
+        'junction_excluded_max_width_px': width_stats['junction_excluded_max_width_px'],
         'skeleton_points':            width_stats['skeleton_points'],
         'length_skeleton_points':     int(np.sum(length_stats['length_skeleton'] > 0)),
         'max_width_coords':           width_stats['max_width_coords'],
         'total_length_px':            length_stats['total_length_px'],
+        'observed_length_px':         length_stats['observed_length_px'],
+        'reconstructed_gap_length_px': length_stats['reconstructed_gap_length_px'],
+        'bridged_segments':           length_stats['bridged_segments'],
+        'gap_closing_method':         length_stats['gap_closing_method'],
         'component_count':            length_stats['component_count'],
         'raw_component_count':        length_stats['raw_component_count'],
         'components':                 length_stats['components'],
@@ -1122,5 +1368,124 @@ def visualize_orientation_measurement(results: dict, save_path: str = None):
         plt.close()
     else:
         plt.show()
+
+
+MORPHOLOGY_FLAG_LABELS = {
+    "linear_crack_like": "Linear crack-like region",
+    "wide_crack_like": "Wide crack-like region",
+    "possible_cavity_or_spalling": "Possible cavity or spalling",
+    "ambiguous_surface_feature": "Ambiguous surface feature",
+}
+
+
+def classify_component_morphology(
+    crack_mask: np.ndarray,
+    components: list,
+    dist_transform: np.ndarray = None,
+) -> tuple[list[dict], dict]:
+    """Assign conservative heuristic morphology flags to measured crack components.
+
+    Flags distinguish linear/wide crack-like regions from compact cavities/spalling
+    and ambiguous surface features without discarding any detected region. These are
+    geometric heuristics only and must not be treated as confirmed structural damage
+    or shadow/spalling classifications.
+    """
+    counts = {k: 0 for k in MORPHOLOGY_FLAG_LABELS}
+    trusted_count = 0
+    ambiguous_count = 0
+
+    if crack_mask is None or not components:
+        return [], {
+            "counts": counts,
+            "trusted_crack_component_count": 0,
+            "ambiguous_or_cavity_component_count": 0,
+            "disclaimer": (
+                "Heuristic morphology flags only; not confirmed structural "
+                "damage or shadow/spalling classification."
+            ),
+        }
+
+    mask_bin = (crack_mask > 0).astype(np.uint8)
+    if dist_transform is None:
+        dist_transform = cv2.distanceTransform(mask_bin * 255, cv2.DIST_L2, 5)
+
+    h_img, w_img = mask_bin.shape[:2]
+    annotated: list[dict] = []
+
+    for comp in components:
+        bbox = comp.get("bbox")
+        area = int(comp.get("mask_area") or 0)
+        skel_px = int(comp.get("skeleton_pixels") or 0)
+
+        aspect_ratio = 1.0
+        solidity = 1.0
+        local_max_w = 0.0
+
+        if bbox and len(bbox) == 4:
+            bx, by, bw, bh = [int(v) for v in bbox]
+            x1 = max(0, bx)
+            y1 = max(0, by)
+            x2 = min(w_img, bx + bw)
+            y2 = min(h_img, by + bh)
+            if x2 > x1 and y2 > y1:
+                roi = mask_bin[y1:y2, x1:x2]
+                local_max_w = float(np.max(dist_transform[y1:y2, x1:x2][roi > 0]) * 2.0) if np.any(roi > 0) else 0.0
+                contours, _ = cv2.findContours(roi * 255, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+                if contours:
+                    largest = max(contours, key=cv2.contourArea)
+                    if len(largest) >= 3:
+                        rect = cv2.minAreaRect(largest)
+                        rw, rh = rect[1]
+                        aspect_ratio = max(rw, rh) / max(1e-3, min(rw, rh))
+                        hull = cv2.convexHull(largest)
+                        hull_area = max(1.0, float(cv2.contourArea(hull)))
+                        solidity = min(1.0, float(area) / hull_area)
+                    else:
+                        aspect_ratio = max(bw, bh) / max(1, min(bw, bh))
+
+        # Conservative geometric heuristics:
+        # - Compact, wide, non-elongated openings -> possible_cavity_or_spalling
+        # - Short, low-elongation, or low-skeleton-support fragments -> ambiguous_surface_feature
+        # - Elongated wide features -> wide_crack_like
+        # - Elongated narrow features -> linear_crack_like
+        if aspect_ratio < 2.1 and (local_max_w >= 18.0 or (area >= 1000 and solidity >= 0.55)):
+            flag = "possible_cavity_or_spalling"
+            is_trusted = False
+        elif aspect_ratio < 1.8 or skel_px < 15:
+            flag = "ambiguous_surface_feature"
+            is_trusted = False
+        elif local_max_w >= 10.0:
+            flag = "wide_crack_like"
+            is_trusted = True
+        else:
+            flag = "linear_crack_like"
+            is_trusted = True
+
+        counts[flag] += 1
+        if is_trusted:
+            trusted_count += 1
+        else:
+            ambiguous_count += 1
+
+        annotated.append({
+            "morphology_flag": flag,
+            "morphology_label": MORPHOLOGY_FLAG_LABELS[flag],
+            "is_trusted_crack": is_trusted,
+            "aspect_ratio": round(float(aspect_ratio), 2),
+            "solidity": round(float(solidity), 2),
+            "local_max_width_px": round(float(local_max_w), 2),
+        })
+
+    breakdown = {
+        "counts": counts,
+        "trusted_crack_component_count": trusted_count,
+        "ambiguous_or_cavity_component_count": ambiguous_count,
+        "disclaimer": (
+            "Heuristic morphology flags only; not confirmed structural "
+            "damage or shadow/spalling classification."
+        ),
+    }
+    return annotated, breakdown
+
 
 

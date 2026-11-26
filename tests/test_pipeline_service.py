@@ -32,9 +32,11 @@ from src.pipeline_service import (
     PipelineConfig,
     _SUPPORTED_ARUCO_DICTS,
     _SUPPORTED_BIN_METHODS,
+    _SUPPORTED_EXPOSURES,
     _SUPPORTED_PROFILES,
     _bgr_to_png_dataurl,
     _gray_to_png_dataurl,
+    _image_to_png_dataurl,
     _safe_float,
     _safe_int,
     analyze_image_array,
@@ -157,6 +159,50 @@ class TestImageEncoding(unittest.TestCase):
         with self.assertRaises((ValueError, AttributeError)):
             _bgr_to_png_dataurl(None)  # type: ignore[arg-type]
 
+    def test_image_to_png_dataurl_bgr_color_preservation(self):
+        # 3-channel BGR image with distinct color values
+        img = np.zeros((48, 48, 3), dtype=np.uint8)
+        img[:, :] = (255, 128, 64)  # B=255, G=128, R=64
+        url = _image_to_png_dataurl(img)
+        self.assertTrue(_is_valid_png_dataurl(url))
+
+        # Decode and assert dimensions and exact color preservation
+        b64 = url[len("data:image/png;base64,"):]
+        buf = np.frombuffer(base64.b64decode(b64), dtype=np.uint8)
+        decoded = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+        self.assertEqual(decoded.shape, (48, 48, 3))
+        self.assertTrue(np.array_equal(decoded, img), "Color channels were not preserved exactly")
+
+    def test_image_to_png_dataurl_gray_2d(self):
+        gray = np.full((32, 32), 120, dtype=np.uint8)
+        url = _image_to_png_dataurl(gray)
+        self.assertTrue(_is_valid_png_dataurl(url))
+
+    def test_image_to_png_dataurl_gray_3d_single_channel(self):
+        gray3d = np.full((32, 32, 1), 120, dtype=np.uint8)
+        url = _image_to_png_dataurl(gray3d)
+        self.assertTrue(_is_valid_png_dataurl(url))
+
+    def test_image_to_png_dataurl_rejects_none_and_empty(self):
+        with self.assertRaises(ValueError):
+            _image_to_png_dataurl(None)
+        with self.assertRaises(ValueError):
+            _image_to_png_dataurl(np.zeros((0, 0, 3), dtype=np.uint8))
+
+    def test_image_to_png_dataurl_rejects_unsupported_shapes(self):
+        # 1D array
+        with self.assertRaises(ValueError):
+            _image_to_png_dataurl(np.zeros((64,), dtype=np.uint8))
+        # 2-channel array
+        with self.assertRaises(ValueError):
+            _image_to_png_dataurl(np.zeros((32, 32, 2), dtype=np.uint8))
+        # 4-channel array
+        with self.assertRaises(ValueError):
+            _image_to_png_dataurl(np.zeros((32, 32, 4), dtype=np.uint8))
+        # 4D array
+        with self.assertRaises(ValueError):
+            _image_to_png_dataurl(np.zeros((1, 32, 32, 3), dtype=np.uint8))
+
 
 # ---------------------------------------------------------------------------
 # Tests: PipelineConfig validation
@@ -231,6 +277,16 @@ class TestPipelineConfigValidation(unittest.TestCase):
         with self.assertRaises(ValueError):
             cfg.validate()
 
+    def test_all_exposure_conditions_accepted(self):
+        for exp in _SUPPORTED_EXPOSURES:
+            cfg = PipelineConfig(exposure_condition=exp)
+            cfg.validate()
+
+    def test_invalid_exposure_condition_raises(self):
+        cfg = PipelineConfig(exposure_condition="volcanic_ash")
+        with self.assertRaises(ValueError):
+            cfg.validate()
+
 
 # ---------------------------------------------------------------------------
 # Tests: analyze_image_array — input validation
@@ -279,8 +335,27 @@ class TestAnalyzeResultStructure(unittest.TestCase):
         cls.result = analyze_image_array(cls.image, image_name="test_crack")
 
     def test_top_level_keys_present(self):
-        for key in ("image_name", "dimensions", "summary", "components", "visuals"):
+        for key in ("image_name", "dimensions", "summary", "components", "visuals", "consequences"):
             self.assertIn(key, self.result, f"Missing top-level key: '{key}'")
+
+    def test_consequences_section_present(self):
+        cons = self.result["consequences"]
+        self.assertIsInstance(cons, dict)
+        for key in (
+            "evaluation_version",
+            "exposure_condition",
+            "calibration_status",
+            "tolerable_width_assessment",
+            "water_ingress",
+            "reinforcement_corrosion",
+            "progressive_deterioration",
+            "structural_mechanisms",
+            "overall_risk_category",
+            "recommendations",
+            "uncertainty_and_limitations",
+            "engineering_references",
+        ):
+            self.assertIn(key, cons, f"Missing consequence key: '{key}'")
 
     def test_image_name_is_correct(self):
         self.assertEqual(self.result["image_name"], "test_crack")
@@ -399,6 +474,11 @@ class TestCalibrationBehavior(unittest.TestCase):
         # (it may be 0.0 if no cracks detected in the tiny image)
         self.assertIn("total_length_mm", summary)
 
+        # Consequences must reflect calibration
+        cons = result["consequences"]
+        self.assertEqual(cons["calibration_status"], "calibrated")
+        self.assertIsNotNone(cons["observed_facts"]["max_width_mm"])
+
     def test_reference_length_calibration(self):
         cfg = PipelineConfig(reference_length_mm=50.0, reference_length_px=1000.0)
         result = analyze_image_array(self.image, cfg)
@@ -417,6 +497,85 @@ class TestCalibrationBehavior(unittest.TestCase):
         cfg = PipelineConfig(mm_per_pixel=0.05, reference_length_mm=50.0)
         with self.assertRaises(ValueError):
             analyze_image_array(self.image, cfg)
+
+    def test_aruco_calibration_bgr_image_with_marker(self):
+        # Generate synthetic ArUco marker in 3-channel BGR format
+        aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+        raw_marker = cv2.aruco.generateImageMarker(aruco_dict, 0, 200)
+        bordered = cv2.copyMakeBorder(raw_marker, 40, 40, 40, 40, cv2.BORDER_CONSTANT, value=255)
+        marker_bgr = cv2.cvtColor(bordered, cv2.COLOR_GRAY2BGR)
+
+        # Place into a larger BGR canvas
+        canvas = np.full((360, 360, 3), 200, dtype=np.uint8)
+        canvas[40:320, 40:320] = marker_bgr
+
+        cfg = PipelineConfig(marker_size_mm=50.0)
+        result = analyze_image_array(canvas, cfg)
+
+        cal = result["summary"]["calibration"]
+        self.assertTrue(cal["is_calibrated"])
+        self.assertEqual(cal["status"], "calibrated")
+        self.assertEqual(cal["marker_id"], 0)
+        self.assertAlmostEqual(cal["marker_size_mm"], 50.0)
+        self.assertIsNotNone(cal["mm_per_pixel"])
+        self.assertGreater(cal["mm_per_pixel"], 0.0)
+
+        # Verify rectified marker in visuals is a valid PNG data URL
+        rectified_url = result["visuals"].get("rectified_marker")
+        self.assertIsNotNone(rectified_url)
+        self.assertTrue(_is_valid_png_dataurl(rectified_url))
+
+        # Decode data URL and assert 3-channel BGR dimensions
+        b64 = rectified_url[len("data:image/png;base64,"):]
+        buf = np.frombuffer(base64.b64decode(b64), dtype=np.uint8)
+        decoded = cv2.imdecode(buf, cv2.IMREAD_COLOR)
+        self.assertEqual(decoded.shape, (600, 600, 3))
+
+    def test_aruco_calibration_missing_marker_returns_uncalibrated(self):
+        # Pure gray canvas without any marker
+        canvas = np.full((200, 200, 3), 128, dtype=np.uint8)
+        cfg = PipelineConfig(marker_size_mm=50.0)
+        result = analyze_image_array(canvas, cfg)
+
+        cal = result["summary"]["calibration"]
+        self.assertFalse(cal["is_calibrated"])
+        self.assertEqual(cal["status"], "marker_not_detected")
+        self.assertIsNone(cal["mm_per_pixel"])
+        self.assertIsNone(result["visuals"].get("rectified_marker"))
+
+    def test_aruco_calibration_grayscale_rectified_marker(self):
+        # Test pipeline behavior when detect_aruco_calibration returns a 2D grayscale rectified marker
+        raw_marker = np.full((600, 600), 200, dtype=np.uint8)
+        from unittest.mock import patch
+        mock_raw = {
+            "is_calibrated": True,
+            "status": "calibrated",
+            "mm_per_pixel": 0.0833,
+            "marker_id": 0,
+            "rectified_marker": raw_marker,
+        }
+        with patch("src.pipeline_service.detect_aruco_calibration", return_value=mock_raw):
+            cfg = PipelineConfig(marker_size_mm=50.0)
+            result = analyze_image_array(self.image, cfg)
+            rectified_url = result["visuals"].get("rectified_marker")
+            self.assertIsNotNone(rectified_url)
+            self.assertTrue(_is_valid_png_dataurl(rectified_url))
+
+    def test_aruco_calibration_invalid_shape_rectified_marker_raises(self):
+        # Test pipeline behavior when detect_aruco_calibration returns an invalid channel shape
+        bad_marker = np.full((600, 600, 5), 200, dtype=np.uint8)
+        from unittest.mock import patch
+        mock_raw = {
+            "is_calibrated": True,
+            "status": "calibrated",
+            "mm_per_pixel": 0.0833,
+            "marker_id": 0,
+            "rectified_marker": bad_marker,
+        }
+        with patch("src.pipeline_service.detect_aruco_calibration", return_value=mock_raw):
+            cfg = PipelineConfig(marker_size_mm=50.0)
+            with self.assertRaises(ValueError):
+                analyze_image_array(self.image, cfg)
 
 
 # ---------------------------------------------------------------------------
@@ -472,6 +631,24 @@ class TestEdgeCaseImages(unittest.TestCase):
         cfg = PipelineConfig(gap_closing_ksize=0)
         result = analyze_image_array(img, cfg)
         self.assertIn("summary", result)
+
+    def test_pipeline_config_type_hints_resolve(self):
+        """Regression test: typing.get_type_hints(PipelineConfig) must resolve Union."""
+        import typing
+        hints = typing.get_type_hints(PipelineConfig)
+        self.assertIn("user_observations", hints)
+
+    def test_hybrid_recovery_wide_crack_and_blank_negative(self):
+        """hybrid_recovery should fill wide crack interiors and preserve blank negative case."""
+        blank = np.full((128, 128, 3), 200, dtype=np.uint8)
+        res_blank = analyze_image_array(blank, PipelineConfig(segmentation_profile="hybrid_recovery"))
+        self.assertEqual(res_blank["summary"]["crack_pixels"], 0)
+        self.assertEqual(res_blank["summary"]["component_count"], 0)
+
+        wide_img = np.full((256, 256, 3), 190, dtype=np.uint8)
+        wide_img[118:138, 40:216] = (30, 30, 30)  # 20px wide crack
+        res_wide = analyze_image_array(wide_img, PipelineConfig(segmentation_profile="hybrid_recovery"))
+        self.assertGreater(res_wide["summary"]["max_width_px"], 12.0)
 
 
 if __name__ == "__main__":

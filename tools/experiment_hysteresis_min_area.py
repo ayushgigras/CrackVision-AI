@@ -2,7 +2,7 @@
 """Controlled follow-up experiment for hysteresis_recovery min_area filtering.
 
 Compares min_area=80 (control), min_area=150, and min_area=200 on
-data/sample_images/concrete-temperature-crack.jpg.
+data/sample_images/crack_synthetic_01.jpg.
 
 Evaluates:
   - Retained crack pixels and coverage
@@ -45,7 +45,7 @@ from src.measurement import (
 )
 
 TARGET_IMAGE = os.path.join(
-    _project_root, "data", "sample_images", "concrete-temperature-crack.jpg"
+    _project_root, "data", "sample_images", "crack_synthetic_01.jpg"
 )
 BASE_OUTPUT_DIR = os.path.join(
     _project_root, "data", "outputs", "experiment_hysteresis_min_area"

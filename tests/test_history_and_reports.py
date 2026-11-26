@@ -142,6 +142,33 @@ class TestDatabasePersistence(unittest.TestCase):
         with self.assertRaises(ValueError):
             get_analysis("drop table analyses;--", db_path=self.db_path)
 
+    def test_wal_failure_logs_warning_without_breaking_init(self):
+        import sqlite3
+        from unittest.mock import patch
+
+        real_connect = sqlite3.connect
+
+        class FakeConn:
+            def __init__(self, real):
+                self._real = real
+                self.row_factory = None
+
+            def execute(self, sql, *args, **kwargs):
+                if "journal_mode = WAL" in sql:
+                    raise sqlite3.OperationalError("WAL not supported on simulated FS")
+                return self._real.execute(sql, *args, **kwargs)
+
+            def commit(self):
+                return self._real.commit()
+
+            def close(self):
+                return self._real.close()
+
+        with patch("src.db.sqlite3.connect", side_effect=lambda *a, **kw: FakeConn(real_connect(*a, **kw))):
+            with self.assertLogs("crackvision.db", level="WARNING") as cm:
+                init_db(self.db_path)
+            self.assertTrue(any("WAL" in msg for msg in cm.output))
+
 
 class TestReportGenerators(unittest.TestCase):
     """Tests for PDF and CSV generation in src/report.py."""
@@ -158,6 +185,73 @@ class TestReportGenerators(unittest.TestCase):
         pdf_bytes = generate_pdf_report(data)
         self.assertTrue(pdf_bytes.startswith(b"%PDF"))
         self.assertGreater(len(pdf_bytes), 2000)
+
+    def test_generate_pdf_report_truncation_note_over_8_components(self):
+        from unittest.mock import patch
+        from reportlab.platypus import Paragraph as RealParagraph
+
+        data = _make_sample_result("pdf-test-trunc", is_calibrated=True)
+        data["components"] = [
+            {
+                "id": i + 1,
+                "length_px": 20.0 + i,
+                "length_mm": 3.0 + i * 0.1,
+                "mask_area_px": 50 + i,
+                "bbox_x": 10,
+                "bbox_y": 10 + i,
+                "bbox_w": 20,
+                "bbox_h": 2,
+            }
+            for i in range(10)
+        ]
+
+        rendered_texts = []
+
+        def capture_paragraph(text, *args, **kwargs):
+            rendered_texts.append(text)
+            return RealParagraph(text, *args, **kwargs)
+
+        with patch("src.report.Paragraph", side_effect=capture_paragraph):
+            pdf_bytes = generate_pdf_report(data)
+
+        self.assertTrue(pdf_bytes.startswith(b"%PDF"))
+        self.assertTrue(
+            any("Showing 8 of 10 detected branches" in t for t in rendered_texts)
+        )
+
+    def test_generate_simple_and_engineer_pdf_modes_and_edge_cases(self):
+        # Simple calibrated
+        cal_data = _make_sample_result("pdf-simple-cal", is_calibrated=True)
+        simple_cal = generate_pdf_report(cal_data, report_mode="simple")
+        self.assertTrue(simple_cal.startswith(b"%PDF"))
+
+        # Simple uncalibrated
+        uncal_data = _make_sample_result("pdf-simple-uncal", is_calibrated=False)
+        simple_uncal = generate_pdf_report(uncal_data, report_mode="simple")
+        self.assertTrue(simple_uncal.startswith(b"%PDF"))
+
+        # No-crack case
+        no_crack = _make_sample_result("pdf-no-crack", is_calibrated=False)
+        no_crack["summary"]["crack_pixels"] = 0
+        no_crack["summary"]["max_width_px"] = 0.0
+        no_crack["summary"]["total_length_px"] = 0.0
+        simple_none = generate_pdf_report(no_crack, report_mode="simple")
+        self.assertTrue(simple_none.startswith(b"%PDF"))
+
+        # Engineer mode with consequences + unknown exposure
+        from src.consequences import evaluate_crack_consequences
+        eng_data = _make_sample_result("pdf-eng-unk", is_calibrated=True)
+        eng_data["consequences"] = evaluate_crack_consequences(
+            max_width_mm=0.60,
+            mean_width_mm=0.48,
+            length_mm=6.0,
+            total_length_px=40.0,
+            orientation_deg=56.0,
+            orientation_type="Diagonal / Oblique",
+            exposure_condition="unknown",
+        )
+        eng_pdf = generate_pdf_report(eng_data, report_mode="engineer")
+        self.assertTrue(eng_pdf.startswith(b"%PDF"))
 
     def test_generate_analysis_csv(self):
         data = _make_sample_result("csv-test-1", is_calibrated=True)
@@ -216,6 +310,69 @@ class TestApiHistoryAndReportingEndpoints(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers.get("content-type"), "application/pdf")
         self.assertTrue(response.content.startswith(b"%PDF"))
+
+    def test_post_report_pdf_simple_mode_endpoint(self):
+        payload = _make_sample_result("direct-simple-pdf")
+        response = self.client.post("/api/report/pdf?report_mode=simple", json=payload)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers.get("content-type"), "application/pdf")
+        self.assertTrue(response.content.startswith(b"%PDF"))
+
+    def test_history_pdf_preserves_unknown_exposure_and_assessment(self):
+        from unittest.mock import patch
+        from reportlab.platypus import Paragraph as RealParagraph
+
+        img = np.full((128, 128, 3), 180, dtype=np.uint8)
+        img[62:66, 20:108] = (30, 30, 30)
+        _, buf = cv2.imencode(".png", img)
+
+        res_an = self.client.post(
+            "/api/analyze",
+            files={"file": ("hist_pdf_test.png", io.BytesIO(buf.tobytes()), "image/png")},
+            data={"exposure_condition": "unknown"},
+            headers={"X-Client-Id": "test_pdf_client"},
+        )
+        self.assertEqual(res_an.status_code, 200)
+        aid = res_an.json()["analysis_id"]
+
+        try:
+            rendered = []
+
+            def cap(text, *args, **kwargs):
+                rendered.append(str(text))
+                return RealParagraph(text, *args, **kwargs)
+
+            with patch("src.report.Paragraph", side_effect=cap):
+                pdf_eng = self.client.get(
+                    f"/api/history/{aid}/pdf?report_mode=engineer",
+                    headers={"X-Client-Id": "test_pdf_client"},
+                )
+                self.assertEqual(pdf_eng.status_code, 200)
+                self.assertTrue(pdf_eng.content.startswith(b"%PDF"))
+
+            joined_eng = "\n".join(rendered)
+            self.assertIn("Unknown / Not specified", joined_eng)
+            self.assertIn("Engineering Serviceability Assessment", joined_eng)
+            self.assertIn("Cited Standards:", joined_eng)
+            self.assertNotIn("Not recorded (older record)", joined_eng)
+
+            rendered.clear()
+            with patch("src.report.Paragraph", side_effect=cap):
+                pdf_simp = self.client.get(
+                    f"/api/history/{aid}/pdf?report_mode=simple",
+                    headers={"X-Client-Id": "test_pdf_client"},
+                )
+                self.assertEqual(pdf_simp.status_code, 200)
+                self.assertTrue(pdf_simp.content.startswith(b"%PDF"))
+
+            joined_simp = "\n".join(rendered)
+            self.assertIn("Unknown / Not specified", joined_simp)
+            self.assertIn("ArUco", joined_simp)
+        finally:
+            self.client.delete(
+                f"/api/history/{aid}",
+                headers={"X-Client-Id": "test_pdf_client"},
+            )
 
     def test_export_all_history_csv_endpoint(self):
         response = self.client.get("/api/history/export/csv")

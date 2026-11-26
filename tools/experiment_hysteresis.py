@@ -47,7 +47,7 @@ from src.measurement import (
 # ──────────────────────────────────────────────────────────────────────────────
 
 TARGET_IMAGE = os.path.join(
-    _project_root, "data", "sample_images", "concrete-temperature-crack.jpg"
+    _project_root, "data", "sample_images", "crack_synthetic_01.jpg"
 )
 OUTPUT_DIR = os.path.join(
     _project_root, "data", "outputs", "experiment_hysteresis"

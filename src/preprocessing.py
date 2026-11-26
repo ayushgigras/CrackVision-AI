@@ -158,18 +158,19 @@ def _remove_small_components(binary: np.ndarray, min_area: int = 100) -> np.ndar
     """
     # Find all connected components
     num_labels, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
-    
-    # Create output mask
-    output = np.zeros_like(binary)
-    
-    # Keep components with area >= min_area (label 0 = background, skip it)
-    kept = 0
-    for label in range(1, num_labels):
-        area = stats[label, cv2.CC_STAT_AREA]
-        if area >= min_area:
-            output[labels == label] = 255
-            kept += 1
-    
+
+    if num_labels <= 1:
+        print(f"   -> Connected components: 0 found, 0 kept (area >= {min_area}px)")
+        return np.zeros_like(binary)
+
+    areas = stats[1:, cv2.CC_STAT_AREA]
+    keep_flags = areas >= min_area
+    kept = int(np.sum(keep_flags))
+
+    keep_lut = np.zeros(num_labels, dtype=binary.dtype)
+    keep_lut[1:] = np.where(keep_flags, 255, 0)
+    output = keep_lut[labels]
+
     print(f"   -> Connected components: {num_labels - 1} found, {kept} kept (area >= {min_area}px)")
     return output
 

@@ -1,0 +1,538 @@
+/**
+ * Centralized English & Hindi (Devanagari) translation dictionary for CrackGauge.
+ * Zero external dependencies. Preserves numeric values and measurement units.
+ */
+
+export const TRANSLATIONS = {
+  en: {
+    app_name: 'CrackGauge',
+    mode_simple: 'Simple',
+    mode_engineer: 'Engineer',
+    mode_label: 'Interface Mode',
+    lang_label: 'Language',
+    history_btn: 'History',
+    status_online: 'Online',
+    status_offline: 'Offline',
+    status_checking: 'Checking...',
+    alert_title: 'Notice',
+
+    home_title_simple: 'Check Concrete Crack',
+    home_subtitle_simple: 'Take or choose a clear photo of the crack to inspect it.',
+    home_title_engineer: 'Concrete Crack Measurement',
+    home_subtitle_engineer: 'Quantitative width, length, orientation, calibration, and serviceability screening.',
+    btn_take_photo: 'Take Photo',
+    btn_choose_photo: 'Choose Photo',
+
+    guide_title: 'Before you take the photo',
+    guide_tip_1: 'Hold the camera straight and flat facing the concrete wall.',
+    guide_tip_2: 'Use good, even lighting without dark shadows across the crack.',
+    guide_tip_3: 'Place a printed ArUco marker flat on the same surface next to the crack for mm size.',
+    q_ref_card: 'Is a printed ArUco reference marker in the photo?',
+    ref_card_yes: 'Yes, 50 mm ArUco marker is in the photo',
+    ref_card_no: 'No reference marker',
+    ref_card_note: 'Physical dimensions in millimetres (mm) require a printed ArUco marker matching the configured size.',
+    ref_guide_title: 'How to place the reference marker',
+    ref_guide_caption: 'Keep marker and crack flat on the same plane, facing the camera in good light.',
+    ref_guide_warn: 'Illustrative diagram only — do not use an arbitrary card. Printed ArUco marker size must match the configured mm size.',
+    q_location: 'Where is the crack located?',
+    loc_not_sure: 'Not sure (Unknown)',
+    loc_humid_outdoor: 'Outside wall / Rain / Damp area',
+    loc_dry_interior: 'Inside dry room',
+    loc_marine_chemical: 'Near sea water / Salt / Chemicals',
+    loc_water_retaining: 'Water tank / Pool / Drain',
+
+    eng_settings_title: 'Measurement & Algorithm Settings',
+    cal_source_label: 'Physical Calibration Source',
+    cal_none: 'None (Pixel measurements only)',
+    cal_aruco: 'Automatic ArUco Marker (mm)',
+    cal_scale: 'Direct Scale (mm/pixel)',
+    aruco_size_label: 'ArUco Marker Physical Size (mm)',
+    scale_factor_label: 'Scale Factor (mm per pixel)',
+    profile_label: 'Segmentation Algorithm Profile',
+    profile_baseline: 'Baseline (Frangi Primary Filter)',
+    profile_adaptive: 'Adaptive Recovery (Low contrast)',
+    profile_guided: 'Guided Recovery (Faint cracks)',
+    profile_hysteresis: 'Hysteresis Recovery (Dual-threshold ridges)',
+    profile_hybrid: 'Hybrid Recovery (Wide & spalling cracks)',
+    profile_multiscale: 'Multi-Scale Crack Detection',
+    lbl_morphology_summary: 'Component Morphology (Heuristic)',
+    exposure_label: 'Environmental Exposure Condition (ACI 224R-01 / IS 456)',
+
+    cam_title: 'Live Camera Preview',
+    cam_btn_capture: 'Capture Photo',
+    cam_btn_close: 'Close Camera',
+
+    preview_title_simple: 'Check Your Photo',
+    preview_tip_simple: 'Make sure the crack is sharp and clearly visible before starting.',
+    preview_cal_ready: '50 mm ArUco marker calibration enabled. Estimated mm measurements will be calculated if detected.',
+    preview_cal_none: 'No reference marker selected. Photo pixel measurements will be shown, not real mm size.',
+    preview_title_engineer: 'Inspect Captured Image',
+    btn_start_inspection: 'Start Inspection',
+    btn_choose_another: 'Choose Another Photo',
+
+    proc_title_simple: 'Checking your photo',
+    proc_subtitle_simple: 'Please wait a moment while the image is being analyzed.',
+    proc_title_engineer: 'Processing Crack Analysis',
+    proc_subtitle_engineer: 'Running image preprocessing, segmentation, geometry extraction, and screening.',
+    proc_step_1: '1. Grayscale & Contrast Enhancement',
+    proc_step_2: '2. Ridge / Crack Segmentation',
+    proc_step_3: '3. Distance Transform Width Profiling',
+    proc_step_4: '4. Skeleton Length & PCA Orientation',
+
+    res_crack_detected: 'Crack Detected',
+    res_no_crack: 'No Crack Detected',
+    res_no_crack_desc: 'No clear crack pattern was found in this photo. If you can see a crack in person, try a closer, brighter photo.',
+    tab_highlighted: 'Highlighted',
+    tab_original: 'Original',
+    highlight_note: 'Highlighted lines show detected crack areas only. Faint or shadowed parts may be missed.',
+    uncal_title: 'Actual size in mm unavailable (Pixels only)',
+    uncal_desc: 'No printed ArUco reference marker was detected. The numbers above show size in image pixels (px), not real millimetres (mm). Retake with a flat 50 mm ArUco marker beside the crack for mm size.',
+    est_max_width: 'Maximum Crack Width',
+    est_total_length: 'Estimated Total Length',
+    cal_uncertainty_note: 'Measurements are photo-based estimates and depend on camera angle and reference marker placement.',
+    cal_tilt_warn: 'Camera appears tilted relative to the reference marker; accuracy may be reduced.',
+    exposure_uncertain_note: 'Crack location was marked "Not sure" (unknown), so location-specific limit checks are withheld. Have a site engineer confirm the exposure condition.',
+    next_steps_title: 'Practical Next Steps',
+    btn_download_pdf_en: 'Download PDF Report (English)',
+    btn_generating_pdf: 'Generating PDF...',
+    btn_scan_another: 'Start Another Inspection',
+
+    safety_title: 'Important Safety Notice',
+    safety_text: 'This is a preliminary photo inspection. It cannot determine crack depth or certify structural safety.',
+
+    risk_low: 'Low Concern (Surface Check)',
+    risk_moderate: 'Moderate — Monitor',
+    risk_elevated: 'Elevated — Show Engineer',
+    risk_high: 'High Concern — Urgent Engineer Review',
+    risk_uncalibrated: 'Reference Needed for Size Check',
+    risk_uncertain_loc: 'Location Unknown — Confirm Exposure',
+
+    step_no_crack_1: 'If a crack is visible in person, retake the photo in brighter light.',
+    step_no_crack_2: 'Ask a site supervisor if the area shows dampness, flaking, or movement.',
+    step_uncal_1: 'Retake the photo with a 50 mm ArUco marker flat beside the crack to measure mm width.',
+    step_uncal_2: 'Show this photo to your site supervisor or engineer if the crack looks wide or growing.',
+    step_low_1: 'Keep a photo record and check again in a few weeks to see if it grows.',
+    step_low_2: 'Watch for water seepage or damp patches around the crack.',
+    step_mod_1: 'Report this crack to your site supervisor or engineer.',
+    step_mod_2: 'Check whether water, rain, or rust stains are present near the crack.',
+    step_high_1: 'Inform a qualified civil or structural engineer promptly before continuing heavy work nearby.',
+    step_high_2: 'Do not cover or plaster over the crack before an engineer inspects it.',
+
+    sec_overview: 'A. Measurement Overview',
+    sec_visuals: 'B. Image Analysis',
+    sec_advanced: 'C. Advanced Measurement Details',
+    sec_assessment: 'D. Engineering Assessment',
+    sec_reports: 'E. Reports & Exports',
+    sec_diagnostics: 'F. Backend Diagnostics',
+    lbl_max_width: 'Maximum Width',
+    lbl_mean_width: 'Mean Width',
+    lbl_median_width: 'Median Width',
+    lbl_total_length: 'Total Length',
+    lbl_orientation: 'Orientation',
+    lbl_coverage: 'Crack Coverage',
+    lbl_components: 'components',
+    lbl_cal_status: 'Calibration Status',
+    lbl_observed_len: 'Observed Skeleton Length',
+    lbl_gap_len: 'Reconstructed Gap Length',
+    lbl_int_mean_w: 'Interior Mean Width (non-endpoint)',
+    lbl_int_median_w: 'Interior Median Width (non-endpoint)',
+    lbl_junc_max_w: 'Junction-Excluded Max Width',
+    lbl_cal_quality: 'Calibration Quality',
+    lbl_plane_rect: 'Planar Perspective Rectification',
+    lbl_cal_warnings: 'Calibration Warnings',
+    lbl_not_recorded: 'Not recorded (older record)',
+    lbl_yes: 'Yes (Applied)',
+    lbl_no: 'No',
+    btn_export_csv: 'Export CSV',
+    btn_exporting_csv: 'Exporting...',
+    btn_download_png: 'Download PNG',
+    btn_fit_screen: 'Fit',
+    lbl_cited_standards: 'Cited Engineering Standards',
+    lbl_pi_runtime: 'Raspberry Pi Backend Confirmed',
+    lbl_host_runtime: 'Current Backend Runtime',
+    lbl_orig_res: 'Original Resolution',
+    lbl_proc_res: 'Processing Resolution',
+    lbl_proc_time: 'Pipeline Time',
+    lbl_resize_notice: 'High-resolution input was bounded for edge processing; pixel (px) metrics are in processing-image coordinates and physical (mm) metrics are scaled consistently. Fine sub-pixel hairline cracks may be smoothed by downsampling.',
+    err_timeout: 'Analysis timed out before the server finished. Try a closer photo or retry.',
+    err_server_unavailable: 'Backend server is unreachable or restarting. Check server status and try again.',
+    err_processing_failed: 'Image processing failed. Please check the image format and settings.',
+    lbl_uncalibrated_short: 'Uncalibrated',
+
+    vtab_original: 'Original',
+    vtab_overlay: 'Crack Overlay',
+    vtab_crack_mask: 'Binary Mask',
+    vtab_width_heatmap: 'Width Heatmap',
+    vtab_length_map: 'Length Skeleton',
+    vtab_orientation_map: 'PCA Orientation',
+    vtab_rectified_marker: 'ArUco Marker',
+
+    hist_title: 'Inspection History',
+    hist_saved_count: 'saved inspections',
+    hist_search_placeholder: 'Search by photo name...',
+    hist_all_dates: 'All dates',
+    hist_today: 'Today',
+    hist_7days: 'Last 7 days',
+    hist_export_all: 'Export All CSV',
+    hist_empty: 'No inspections saved yet.',
+    hist_open: 'Open',
+    hist_pdf: 'PDF (EN)',
+    hist_csv: 'CSV',
+    hist_delete: 'Delete',
+    hist_confirm_delete: 'Delete this inspection from history? This cannot be undone.',
+    hist_cal_mm: 'Calibrated (mm)',
+    hist_cal_px: 'Uncalibrated (px only)',
+
+    err_invalid_file: 'Please select a valid image file (JPEG, PNG, WebP, or BMP).',
+    err_file_size: 'File exceeds the 20 MB size limit.',
+    err_invalid_marker: 'Please enter a valid positive ArUco marker size (mm).',
+    err_invalid_scale: 'Please enter a valid positive scale factor (mm per pixel).',
+    err_cam_unavailable: 'Live camera preview is unavailable here. Please use Choose Photo.',
+    err_cam_denied: 'Camera permission was denied. Allow camera access in browser settings or use Choose Photo.',
+    err_cam_not_found: 'No camera was found on this device. Please use Choose Photo.',
+    err_cam_in_use: 'Camera is currently in use by another app. Close it and try again.',
+    err_cam_security: 'Live camera requires HTTPS or localhost. On mobile over LAN HTTP, use Choose Photo.',
+    err_cam_not_ready: 'Camera is not ready yet. Please wait a moment and try again.',
+    err_capture_failed: 'Failed to capture photo. Please try again.',
+    err_network: 'Cannot reach the inspection server. Check that the backend is running and try again.',
+    err_analysis_failed: 'Analysis failed. Please check the image and try again.',
+  },
+
+  hi: {
+    app_name: 'CrackGauge',
+    mode_simple: 'आसान मोड',
+    mode_engineer: 'इंजीनियर मोड',
+    mode_label: 'मोड चुनें',
+    lang_label: 'भाषा',
+    history_btn: 'पुरानी जाँच',
+    status_online: 'online',
+    status_offline: 'बंद (Offline)',
+    status_checking: 'जाँच हो रही है...',
+    alert_title: 'सूचना',
+
+    home_title_simple: 'कंक्रीट की दरार जाँचें',
+    home_subtitle_simple: 'दरार की साफ़ फोटो लें या गैलरी से चुनें।',
+    home_title_engineer: 'कंक्रीट दरार माप (Concrete Crack Measurement)',
+    home_subtitle_engineer: 'चौड़ाई, लंबाई, दिशा, कैलिब्रेशन और ACI 224R-01 / IS 456 जाँच।',
+    btn_take_photo: 'फोटो लें',
+    btn_choose_photo: 'गैलरी से फोटो चुनें',
+
+    guide_title: 'फोटो लेने से पहले ध्यान दें',
+    guide_tip_1: 'कैमरा दीवार के बिल्कुल सामने सीधा रखें, तिरछा न रखें।',
+    guide_tip_2: 'दरार पर अच्छी और बराबर रोशनी हो, गहरी छाया न पड़े।',
+    guide_tip_3: 'mm में माप चाहिए तो दरार के पास छपा हुआ ArUco मार्कर कार्ड सीधा रखें।',
+    q_ref_card: 'क्या फोटो में छपा हुआ ArUco मार्कर कार्ड रखा है?',
+    ref_card_yes: 'हाँ, 50 mm ArUco कार्ड फोटो में है',
+    ref_card_no: 'कार्ड नहीं है',
+    ref_card_note: 'मिलीमीटर (mm) में सही माप के लिए तय आकार का छपा हुआ ArUco कार्ड ज़रूरी है।',
+    ref_guide_title: 'रेफरेंस मार्कर कैसे रखें',
+    ref_guide_caption: 'मार्कर और दरार एक ही समतल दीवार पर हों और कैमरा सीधा सामने हो।',
+    ref_guide_warn: 'यह केवल उदाहरण चित्र है — कोई भी साधारण कार्ड न रखें। छपे हुए ArUco मार्कर का आकार सेटिंग से मेल खाना चाहिए।',
+    q_location: 'यह दरार कहाँ पर है?',
+    loc_not_sure: 'पता नहीं (अनिश्चित)',
+    loc_humid_outdoor: 'बाहर की दीवार / बारिश / सीलन वाली जगह',
+    loc_dry_interior: 'अंदर सूखा कमरा',
+    loc_marine_chemical: 'समुद्र / खारे पानी / केमिकल के पास',
+    loc_water_retaining: 'पानी की टंकी / हौज़ / नाली',
+
+    eng_settings_title: 'माप और एल्गोरिदम सेटिंग्स',
+    cal_source_label: 'कैलिब्रेशन स्रोत',
+    cal_none: 'कोई नहीं (केवल पिक्सेल माप)',
+    cal_aruco: 'ऑटो ArUco मार्कर (mm)',
+    cal_scale: 'सीधा स्केल (mm/pixel)',
+    aruco_size_label: 'ArUco मार्कर का वास्तविक आकार (mm)',
+    scale_factor_label: 'स्केल फैक्टर (mm प्रति पिक्सेल)',
+    profile_label: 'सेगमेंटेशन प्रोफाइल',
+    profile_baseline: 'Baseline (Frangi Primary Filter)',
+    profile_adaptive: 'Adaptive Recovery (कम कंट्रास्ट)',
+    profile_guided: 'Guided Recovery (हल्की दरारें)',
+    profile_hysteresis: 'Hysteresis Recovery (डुअल-थ्रेशोल्ड)',
+    profile_hybrid: 'Hybrid Recovery (चौड़ी और उखड़ी दरारें)',
+    profile_multiscale: 'Multi-Scale Crack Detection (मल्टी-स्केल दरार पहचान)',
+    lbl_morphology_summary: 'घटक आकृति वर्गीकरण (अनुमानित)',
+    exposure_label: 'वातावरण स्थिति (ACI 224R-01 / IS 456)',
+
+    cam_title: 'लाइव कैमरा',
+    cam_btn_capture: 'फोटो खींचें',
+    cam_btn_close: 'कैमरा बंद करें',
+
+    preview_title_simple: 'अपनी फोटो जाँचें',
+    preview_tip_simple: 'जाँच शुरू करने से पहले देख लें कि दरार साफ़ दिख रही है।',
+    preview_cal_ready: '50 mm ArUco मार्कर चुना गया है। मार्कर मिलने पर mm में अनुमानित माप दिखेगा।',
+    preview_cal_none: 'रेफरेंस मार्कर नहीं चुना गया है। अभी केवल फोटो के पिक्सेल (px) में माप दिखेगा, असली mm नहीं।',
+    preview_title_engineer: 'चुनी हुई फोटो जाँचें',
+    btn_start_inspection: 'जाँच शुरू करें',
+    btn_choose_another: 'दूसरी फोटो चुनें',
+
+    proc_title_simple: 'फोटो की जाँच हो रही है',
+    proc_subtitle_simple: 'कृपया थोड़ा रुकें, फोटो देखी जा रही है।',
+    proc_title_engineer: 'दरार विश्लेषण चल रहा है',
+    proc_subtitle_engineer: 'प्रीप्रोसेसिंग, सेगमेंटेशन, ज्यामिति माप और जाँच हो रही है।',
+    proc_step_1: '1. ग्रेस्केल और कंट्रास्ट सुधार',
+    proc_step_2: '2. दरार सेगमेंटेशन',
+    proc_step_3: '3. Distance Transform चौड़ाई माप',
+    proc_step_4: '4. Skeleton लंबाई और PCA दिशा',
+
+    res_crack_detected: 'दरार मिली है',
+    res_no_crack: 'कोई साफ़ दरार नहीं मिली',
+    res_no_crack_desc: 'इस फोटो में साफ़ दरार नहीं दिखी। अगर सामने दरार दिख रही है, तो पास से और अच्छी रोशनी में दोबारा फोटो लें।',
+    tab_highlighted: 'चिह्नित फोटो',
+    tab_original: 'असली फोटो',
+    highlight_note: 'रंगीन रेखाएँ केवल फोटो में पहचानी गई दरार दिखाती हैं। हल्के या छाया वाले हिस्से छूट सकते हैं।',
+    uncal_title: 'mm में वास्तविक माप उपलब्ध नहीं (केवल फोटो पिक्सेल)',
+    uncal_desc: 'फोटो में ArUco रेफरेंस कार्ड नहीं मिला। ऊपर दिया गया माप केवल फोटो के पिक्सेल (px) में है, असली मिलीमीटर (mm) में नहीं। असली माप के लिए 50 mm ArUco कार्ड रखकर दोबारा फोटो लें।',
+    est_max_width: 'अधिकतम दरार चौड़ाई',
+    est_total_length: 'अनुमानित कुल लंबाई',
+    cal_uncertainty_note: 'ये फोटो से निकाले गए अनुमानित माप हैं, जो कैमरा कोण और मार्कर रखने के तरीके पर निर्भर करते हैं।',
+    cal_tilt_warn: 'कैमरा मार्कर के सामने थोड़ा तिरछा लग रहा है; माप में अंतर आ सकता है।',
+    exposure_uncertain_note: 'दरार की जगह "पता नहीं" चुनी गई है, इसलिए जगह के हिसाब से मानक सीमा तय नहीं की जा सकती। साइट इंजीनियर को दिखाएँ।',
+    next_steps_title: 'आगे क्या करें',
+    btn_download_pdf_en: 'PDF रिपोर्ट डाउनलोड करें (English)',
+    btn_generating_pdf: 'PDF बन रही है...',
+    btn_scan_another: 'नई जाँच शुरू करें',
+
+    safety_title: 'ज़रूरी सुरक्षा सूचना',
+    safety_text: 'यह केवल फोटो की शुरुआती जाँच है। इससे दरार की गहराई या इमारत की सुरक्षा तय नहीं की जा सकती।',
+
+    risk_low: 'कम चिंता (शुरुआती जाँच)',
+    risk_moderate: 'मध्यम — ध्यान रखें',
+    risk_elevated: 'अधिक — इंजीनियर को दिखाएँ',
+    risk_high: 'गंभीर — तुरंत इंजीनियर से जाँच कराएँ',
+    risk_uncalibrated: 'सही mm माप के लिए कार्ड ज़रूरी',
+    risk_uncertain_loc: 'जगह अनिश्चित — स्थिति पक्की करें',
+
+    step_no_crack_1: 'अगर सामने दरार दिख रही है, तो अच्छी रोशनी में पास से दोबारा फोटो लें।',
+    step_no_crack_2: 'अगर दीवार में सीलन, पपड़ी या उभार दिखे, तो साइट सुपरवाइज़र को बताएँ।',
+    step_uncal_1: 'mm में चौड़ाई जानने के लिए दरार के पास 50 mm ArUco मार्कर रखकर दोबारा फोटो लें।',
+    step_uncal_2: 'अगर दरार चौड़ी या बढ़ती हुई लगे, तो साइट इंजीनियर को दिखाएँ।',
+    step_low_1: 'यह फोटो सहेज कर रखें और कुछ हफ्तों बाद फिर जाँच करें कि दरार बढ़ तो नहीं रही।',
+    step_low_2: 'दरार के आसपास सीलन या पानी के निशान पर नज़र रखें।',
+    step_mod_1: 'यह फोटो अपने साइट सुपरवाइज़र या सिविल इंजीनियर को दिखाएँ।',
+    step_mod_2: 'देखें कि दरार के पास पानी का रिसाव या जंग के दाग तो नहीं हैं।',
+    step_high_1: 'तुरंत सिविल या स्ट्रक्चरल इंजीनियर से इस हिस्से की जाँच कराएँ।',
+    step_high_2: 'इंजीनियर के देखने से पहले दरार पर प्लास्टर या पेंट न करें।',
+
+    sec_overview: 'A. माप का सारांश',
+    sec_visuals: 'B. इमेज विश्लेषण',
+    sec_advanced: 'C. उन्नत माप विवरण',
+    sec_assessment: 'D. इंजीनियरिंग मूल्यांकन (ACI 224R-01 / IS 456)',
+    sec_reports: 'E. रिपोर्ट और डेटा डाउनलोड',
+    sec_diagnostics: 'F. बैकएंड सिस्टम जानकारी',
+    lbl_max_width: 'अधिकतम चौड़ाई',
+    lbl_mean_width: 'औसत चौड़ाई',
+    lbl_median_width: 'मध्यम चौड़ाई (Median)',
+    lbl_total_length: 'कुल लंबाई',
+    lbl_orientation: 'दिशा (Orientation)',
+    lbl_coverage: 'दरार क्षेत्र (Coverage)',
+    lbl_components: 'हिस्से',
+    lbl_cal_status: 'कैलिब्रेशन स्थिति',
+    lbl_observed_len: 'देखी गई स्केलेटन लंबाई',
+    lbl_gap_len: 'जोड़ी गई गैप लंबाई',
+    lbl_int_mean_w: 'आंतरिक औसत चौड़ाई (सिरे छोड़कर)',
+    lbl_int_median_w: 'आंतरिक मध्यम चौड़ाई (सिरे छोड़कर)',
+    lbl_junc_max_w: 'जंक्शन-रहित अधिकतम चौड़ाई',
+    lbl_cal_quality: 'कैलिब्रेशन गुणवत्ता',
+    lbl_plane_rect: 'पर्सपेक्टिव सुधार (Rectification)',
+    lbl_cal_warnings: 'कैलिब्रेशन चेतावनियाँ',
+    lbl_not_recorded: 'उपलब्ध नहीं (पुराना रिकॉर्ड)',
+    lbl_yes: 'हाँ (लागू)',
+    lbl_no: 'नहीं',
+    btn_export_csv: 'CSV डाउनलोड करें',
+    btn_exporting_csv: 'CSV बन रही है...',
+    btn_download_png: 'PNG डाउनलोड',
+    btn_fit_screen: 'फिट',
+    lbl_cited_standards: 'इंजीनियरिंग मानक (Standards)',
+    lbl_pi_runtime: 'Raspberry Pi बैकएंड सक्रिय',
+    lbl_host_runtime: 'वर्तमान बैकएंड सिस्टम',
+    lbl_orig_res: 'मूल रिज़ॉल्यूशन (Original)',
+    lbl_proc_res: 'प्रोसेसिंग रिज़ॉल्यूशन',
+    lbl_proc_time: 'प्रोसेसिंग समय',
+    lbl_resize_notice: 'एज डिवाइस पर तेज़ प्रोसेसिंग के लिए बड़ी फ़ोटो को स्केल किया गया है; पिक्सेल (px) माप प्रोसेसिंग इमेज के हैं और मिलीमीटर (mm) माप सही स्केल से परिवर्तित किए गए हैं। बहुत बारीक दरारें डाउनसैंपलिंग में हल्की हो सकती हैं।',
+    err_timeout: 'विश्लेषण में समय समाप्त (Timeout) हो गया। कृपया दरार के पास से फ़ोटो लें या पुनः प्रयास करें।',
+    err_server_unavailable: 'बैकएंड सर्वर से संपर्क नहीं हो पा रहा है या वह रीस्टार्ट हो रहा है। कृपया कुछ देर बाद प्रयास करें।',
+    err_processing_failed: 'फ़ोटो प्रोसेसिंग में त्रुटि आई। कृपया फ़ोटो और सेटिंग्स जांचें।',
+    lbl_uncalibrated_short: 'बिना स्केल (px)',
+
+    vtab_original: 'असली फोटो',
+    vtab_overlay: 'दरार ओवरले',
+    vtab_crack_mask: 'बाइनरी मास्क',
+    vtab_width_heatmap: 'चौड़ाई हीटमैप',
+    vtab_length_map: 'लंबाई स्केलेटन',
+    vtab_orientation_map: 'PCA दिशा',
+    vtab_rectified_marker: 'ArUco मार्कर',
+
+    hist_title: 'पुरानी जाँच',
+    hist_saved_count: 'सहेजी गई जाँच',
+    hist_search_placeholder: 'फोटो के नाम से खोजें...',
+    hist_all_dates: 'सभी तारीखें',
+    hist_today: 'आज',
+    hist_7days: 'पिछले 7 दिन',
+    hist_export_all: 'सभी CSV डाउनलोड',
+    hist_empty: 'अभी कोई जाँच सहेजी नहीं गई है।',
+    hist_open: 'खोलें',
+    hist_pdf: 'PDF (EN)',
+    hist_csv: 'CSV',
+    hist_delete: 'हटाएँ',
+    hist_confirm_delete: 'क्या आप इस जाँच को हटाना चाहते हैं? यह वापस नहीं आ सकेगी।',
+    hist_cal_mm: 'कैलिब्रेटेड (mm)',
+    hist_cal_px: 'बिना स्केल (केवल px)',
+
+    err_invalid_file: 'कृपया सही फोटो फ़ाइल चुनें (JPEG, PNG, WebP या BMP)।',
+    err_file_size: 'फोटो का आकार 20 MB से अधिक है।',
+    err_invalid_marker: 'कृपया 50 mm जैसा सही धनात्मक मार्कर आकार लिखें।',
+    err_invalid_scale: 'कृपया सही धनात्मक स्केल मान (mm/pixel) लिखें।',
+    err_cam_unavailable: 'यहाँ लाइव कैमरा उपलब्ध नहीं है। कृपया "गैलरी से फोटो चुनें" दबाएँ।',
+    err_cam_denied: 'कैमरा की अनुमति नहीं मिली। ब्राउज़र सेटिंग से अनुमति दें या "गैलरी से फोटो चुनें" दबाएँ।',
+    err_cam_not_found: 'इस डिवाइस पर कोई कैमरा नहीं मिला। कृपया "गैलरी से फोटो चुनें" दबाएँ।',
+    err_cam_in_use: 'कैमरा अभी किसी दूसरे ऐप में चल रहा है। उसे बंद करके फिर कोशिश करें।',
+    err_cam_security: 'लाइव कैमरा के लिए HTTPS या localhost ज़रूरी है। मोबाइल पर "फोटो चुनें" इस्तेमाल करें।',
+    err_cam_not_ready: 'कैमरा अभी तैयार नहीं है। कृपया एक पल रुककर दोबारा दबाएँ।',
+    err_capture_failed: 'फोटो खींचने में समस्या हुई। कृपया दोबारा कोशिश करें।',
+    err_network: 'सर्वर से संपर्क नहीं हो पा रहा। कृपया जाँच लें कि बैकएंड चालू है।',
+    err_analysis_failed: 'जाँच पूरी नहीं हो सकी। कृपया फोटो बदलकर दोबारा कोशिश करें।',
+  },
+};
+
+export function t(lang, key) {
+  const dict = TRANSLATIONS[lang] || TRANSLATIONS.en;
+  return dict[key] ?? TRANSLATIONS.en[key] ?? key;
+}
+
+export function translateOrientation(lang, dominantType) {
+  const raw = String(dominantType || '').trim();
+  const low = raw.toLowerCase();
+  if (low.includes('horizontal')) {
+    return lang === 'hi' ? 'आड़ी (Horizontal)' : 'Horizontal';
+  }
+  if (low.includes('vertical')) {
+    return lang === 'hi' ? 'खड़ी (Vertical)' : 'Vertical';
+  }
+  if (low.includes('diagonal') || low.includes('oblique')) {
+    return lang === 'hi' ? 'तिरछी (Diagonal / Oblique)' : 'Diagonal / Oblique';
+  }
+  if (!raw || low.includes('undetermined') || low.includes('unknown')) {
+    return lang === 'hi' ? 'अनिश्चित (Undetermined)' : 'Undetermined';
+  }
+  return raw;
+}
+
+export function translateCalibrationStatus(lang, status) {
+  const s = String(status || '').toLowerCase();
+  if (lang !== 'hi') {
+    switch (s) {
+      case 'calibrated': return 'Calibrated (ArUco)';
+      case 'manual_scale': return 'Calibrated (Manual Scale)';
+      case 'marker_not_detected': return 'ArUco Marker Not Detected';
+      case 'marker_not_configured': return 'No Reference Marker Configured';
+      default: return 'Uncalibrated';
+    }
+  }
+  switch (s) {
+    case 'calibrated': return 'कैलिब्रेटेड (ArUco मार्कर)';
+    case 'manual_scale': return 'कैलिब्रेटेड (मैनुअल स्केल)';
+    case 'marker_not_detected': return 'ArUco मार्कर नहीं मिला';
+    case 'marker_not_configured': return 'कोई रेफरेंस मार्कर नहीं चुना गया';
+    default: return 'बिना कैलिब्रेशन (केवल px)';
+  }
+}
+
+export function translateCalibrationQuality(lang, quality) {
+  if (!quality) return t(lang, 'lbl_not_recorded');
+  const q = String(quality).toLowerCase();
+  if (lang !== 'hi') {
+    switch (q) {
+      case 'good': return 'Good';
+      case 'moderate_tilt': return 'Moderate Tilt Detected';
+      case 'poor': return 'Poor / Distorted Marker';
+      case 'manual': return 'Manual Scale';
+      default: return quality;
+    }
+  }
+  switch (q) {
+    case 'good': return 'अच्छा (Good)';
+    case 'moderate_tilt': return 'हल्का तिरछापन (Moderate Tilt)';
+    case 'poor': return 'खराब / तिरछा मार्कर (Poor)';
+    case 'manual': return 'मैनुअल स्केल';
+    default: return quality;
+  }
+}
+
+export function translateTolerableStatus(lang, status) {
+  const s = String(status || '').toLowerCase();
+  if (lang !== 'hi') {
+    switch (s) {
+      case 'within_tolerable_limit': return 'Within Tolerable Limit';
+      case 'exceeds_tolerable_limit': return 'Exceeds Tolerable Limit';
+      case 'significantly_exceeds_limit': return 'Significantly Exceeds Limit';
+      case 'exposure_unknown': return 'Exposure Unknown (Limit Unconfirmed)';
+      case 'uncalibrated_guidance_only': return 'Uncalibrated (Guidance Only)';
+      default: return status || 'Evaluated';
+    }
+  }
+  switch (s) {
+    case 'within_tolerable_limit': return 'स्वीकार्य सीमा के भीतर';
+    case 'exceeds_tolerable_limit': return 'स्वीकार्य सीमा से अधिक';
+    case 'significantly_exceeds_limit': return 'सीमा से बहुत अधिक';
+    case 'exposure_unknown': return 'जगह अनिश्चित (सीमा तय नहीं)';
+    case 'uncalibrated_guidance_only': return 'बिना स्केल (केवल मार्गदर्शन)';
+    default: return status || 'मूल्यांकित';
+  }
+}
+
+export function translateRiskLevel(lang, risk) {
+  const r = String(risk || '').toLowerCase();
+  if (lang !== 'hi') {
+    switch (r) {
+      case 'low': return 'Low';
+      case 'moderate': return 'Moderate';
+      case 'high': return 'High';
+      case 'exposure_unknown': return 'Exposure Unknown';
+      case 'uncalibrated_qualitative': return 'Uncalibrated';
+      default: return risk || '—';
+    }
+  }
+  switch (r) {
+    case 'low': return 'कम';
+    case 'moderate': return 'मध्यम';
+    case 'high': return 'अधिक';
+    case 'exposure_unknown': return 'जगह अनिश्चित';
+    case 'uncalibrated_qualitative': return 'बिना स्केल';
+    default: return risk || '—';
+  }
+}
+
+export function translateRiskCategory(lang, category, isUncertainLocation = false) {
+  if ((isUncertainLocation || category === 'exposure_unknown') && category !== 'uncalibrated_screening') {
+    return t(lang, 'risk_uncertain_loc');
+  }
+  switch (category) {
+    case 'low': return t(lang, 'risk_low');
+    case 'moderate': return t(lang, 'risk_moderate');
+    case 'elevated': return t(lang, 'risk_elevated');
+    case 'high_concern': return t(lang, 'risk_high');
+    case 'uncalibrated_screening':
+    default: return t(lang, 'risk_uncalibrated');
+  }
+}
+
+export function getSimpleNextSteps(lang, result, isUncertainLocation = false) {
+  const pixels = Number(result?.summary?.crack_pixels || 0);
+  if (pixels === 0) {
+    return [t(lang, 'step_no_crack_1'), t(lang, 'step_no_crack_2')];
+  }
+  const isCalibrated = Boolean(result?.summary?.calibration?.is_calibrated);
+  if (!isCalibrated) {
+    return [t(lang, 'step_uncal_1'), t(lang, 'step_uncal_2')];
+  }
+  const cat = result?.consequences?.overall_risk_category;
+  if (isUncertainLocation || cat === 'exposure_unknown') {
+    return [t(lang, 'step_mod_1'), t(lang, 'step_mod_2')];
+  }
+  if (cat === 'elevated' || cat === 'high_concern') {
+    return [t(lang, 'step_high_1'), t(lang, 'step_high_2')];
+  }
+  if (cat === 'moderate') {
+    return [t(lang, 'step_mod_1'), t(lang, 'step_mod_2')];
+  }
+  return [t(lang, 'step_low_1'), t(lang, 'step_low_2')];
+}

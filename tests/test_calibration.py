@@ -3,11 +3,13 @@ import numpy as np
 import cv2
 
 from src.calibration import (
+    assess_marker_geometry,
     calculate_mm_per_pixel,
     calibrate_measurements,
-    get_calibration_scale,
     detect_aruco_calibration,
+    get_calibration_scale,
     rectify_aruco_marker,
+    rectify_coplanar_image,
 )
 
 
@@ -87,6 +89,53 @@ class TestCalibration(unittest.TestCase):
         self.assertIsNotNone(res["mm_per_pixel"])
         self.assertAlmostEqual(res["marker_size_mm"], 50.0)
         self.assertEqual(res["rectified_marker"].shape, (600, 600))
+
+    def test_aruco_detection_and_rectification_color_bgr(self):
+        # Generate 3-channel BGR marker image to test color channel preservation
+        aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+        raw_marker = cv2.aruco.generateImageMarker(aruco_dict, 0, 400)
+        bordered = cv2.copyMakeBorder(raw_marker, 40, 40, 40, 40, cv2.BORDER_CONSTANT, value=255)
+        bordered_bgr = cv2.cvtColor(bordered, cv2.COLOR_GRAY2BGR)
+        # Add distinct color patch in the border area to ensure BGR channels are preserved
+        bordered_bgr[:20, :20] = [255, 0, 0]  # Pure Blue
+
+        res = detect_aruco_calibration(bordered_bgr, marker_size_mm=50.0)
+        self.assertTrue(res["is_calibrated"])
+        self.assertEqual(res["marker_id"], 0)
+        self.assertIsNotNone(res["mm_per_pixel"])
+        self.assertAlmostEqual(res["marker_size_mm"], 50.0)
+        # Verify 3-channel BGR shape is preserved in rectified_marker
+        self.assertEqual(res["rectified_marker"].shape, (600, 600, 3))
+
+    def test_assess_marker_geometry_and_planar_rectification(self):
+        """Planar homography rectification should warn on tilt and reject poor geometry."""
+        poor_corners = np.array([[0, 0], [5, 0], [5, 20], [0, 2]], dtype=np.float32)
+        geom = assess_marker_geometry(poor_corners)
+        self.assertEqual(geom["calibration_quality"], "poor")
+        self.assertGreater(len(geom["warnings"]), 0)
+
+        blank = np.full((100, 100, 3), 200, dtype=np.uint8)
+        rejected = rectify_coplanar_image(blank, poor_corners, marker_size_mm=50.0)
+        self.assertFalse(rejected["applied"])
+
+        # Moderate tilt on real synthetic marker
+        aruco_dict = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_50)
+        raw = cv2.aruco.generateImageMarker(aruco_dict, 0, 180)
+        bordered = cv2.copyMakeBorder(raw, 36, 36, 36, 36, cv2.BORDER_CONSTANT, value=255)
+        marker_bgr = cv2.cvtColor(bordered, cv2.COLOR_GRAY2BGR)
+        canvas = np.full((600, 600, 3), 210, dtype=np.uint8)
+        canvas[60:312, 174:426] = marker_bgr
+        src_pts = np.float32([[0, 0], [599, 0], [599, 599], [0, 599]])
+        dst_pts = np.float32([[120, 60], [479, 60], [599, 599], [0, 599]])
+        tilted = cv2.warpPerspective(canvas, cv2.getPerspectiveTransform(src_pts, dst_pts), (600, 600), borderValue=(210, 210, 210))
+
+        cal = detect_aruco_calibration(tilted, marker_size_mm=50.0)
+        self.assertTrue(cal["is_calibrated"])
+        self.assertIn(cal["calibration_quality"], ("moderate_tilt", "good"))
+        plane = rectify_coplanar_image(tilted, cal["marker_corners"], marker_size_mm=50.0)
+        self.assertTrue(plane["applied"])
+        self.assertIsNotNone(plane["rectified_image"])
+        self.assertGreater(plane["mm_per_pixel"], 0.0)
 
 
 if __name__ == "__main__":

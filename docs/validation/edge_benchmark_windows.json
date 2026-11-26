@@ -1,0 +1,135 @@
+{
+  "platform": "Windows-11-10.0.26300-SP0",
+  "arch": "AMD64",
+  "meta": {
+    "width": 4000,
+    "height": 4000,
+    "megapixels": 16.0,
+    "marker_size_mm": 50.0,
+    "marker_size_px": 400,
+    "true_mm_per_orig_px": 0.125,
+    "expected_max_width_mm": 2.0
+  },
+  "results": [
+    {
+      "max_processing_edge": 1024,
+      "proc_dims": "1024x1024",
+      "wall_ms": 3611.1,
+      "timings_ms": {
+        "resize_ms": 18.28,
+        "aruco_calibration_ms": 26.08,
+        "preprocessing_ms": 20.65,
+        "segmentation_ms": 3098.82,
+        "measurement_ms": 130.51,
+        "visual_encoding_ms": 304.23,
+        "consequences_ms": 0.1,
+        "total_ms": 3607.48
+      },
+      "crack_pixels": 4940,
+      "skeleton_points": 1437,
+      "raw_components": 8,
+      "components": 8,
+      "is_calibrated": true,
+      "max_width_mm": 2.159089469117481,
+      "total_length_mm": 845.3569712246043,
+      "max_width_px": 4.393799781799316,
+      "total_length_px": 1720.32207504
+    },
+    {
+      "max_processing_edge": 1280,
+      "proc_dims": "1280x1280",
+      "wall_ms": 5511.1,
+      "timings_ms": {
+        "resize_ms": 11.65,
+        "aruco_calibration_ms": 44.03,
+        "preprocessing_ms": 31.22,
+        "segmentation_ms": 4688.26,
+        "measurement_ms": 216.72,
+        "visual_encoding_ms": 499.96,
+        "consequences_ms": 0.09,
+        "total_ms": 5505.21
+      },
+      "crack_pixels": 7269,
+      "skeleton_points": 1868,
+      "raw_components": 9,
+      "components": 9,
+      "is_calibrated": true,
+      "max_width_mm": 1.726403967960762,
+      "total_length_mm": 871.1317160226766,
+      "max_width_px": 4.393799781799316,
+      "total_length_px": 2217.081526
+    },
+    {
+      "max_processing_edge": 1600,
+      "proc_dims": "1600x1600",
+      "wall_ms": 7894.3,
+      "timings_ms": {
+        "resize_ms": 11.05,
+        "aruco_calibration_ms": 94.69,
+        "preprocessing_ms": 37.01,
+        "segmentation_ms": 6937.81,
+        "measurement_ms": 308.73,
+        "visual_encoding_ms": 475.11,
+        "consequences_ms": 0.08,
+        "total_ms": 7884.72
+      },
+      "crack_pixels": 11748,
+      "skeleton_points": 2615,
+      "raw_components": 11,
+      "components": 11,
+      "is_calibrated": true,
+      "max_width_mm": 1.7610062593184177,
+      "total_length_mm": 964.5756744654088,
+      "max_width_px": 5.599999904632568,
+      "total_length_px": 3067.3506448000003
+    },
+    {
+      "max_processing_edge": 2048,
+      "proc_dims": "2048x2048",
+      "wall_ms": 14597.7,
+      "timings_ms": {
+        "resize_ms": 13.7,
+        "aruco_calibration_ms": 187.84,
+        "preprocessing_ms": 62.0,
+        "segmentation_ms": 13208.89,
+        "measurement_ms": 557.48,
+        "visual_encoding_ms": 520.51,
+        "consequences_ms": 0.09,
+        "total_ms": 14584.25
+      },
+      "crack_pixels": 19236,
+      "skeleton_points": 3457,
+      "raw_components": 11,
+      "components": 11,
+      "is_calibrated": true,
+      "max_width_mm": 1.763186267777985,
+      "total_length_mm": 998.784588137255,
+      "max_width_px": 7.19379997253418,
+      "total_length_px": 4075.0411196000005
+    },
+    {
+      "max_processing_edge": "full",
+      "proc_dims": "4000x4000",
+      "wall_ms": 100463.0,
+      "timings_ms": {
+        "resize_ms": 0.0,
+        "aruco_calibration_ms": 1048.86,
+        "preprocessing_ms": 244.09,
+        "segmentation_ms": 89046.99,
+        "measurement_ms": 7019.64,
+        "visual_encoding_ms": 2556.6,
+        "consequences_ms": 0.15,
+        "total_ms": 100359.72
+      },
+      "crack_pixels": 13486,
+      "skeleton_points": 4833,
+      "raw_components": 37,
+      "components": 37,
+      "is_calibrated": true,
+      "max_width_mm": 0.5012531328320802,
+      "total_length_mm": 605.4649339498744,
+      "max_width_px": 4.0,
+      "total_length_px": 4831.610172919998
+    }
+  ]
+}

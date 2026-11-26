@@ -25,6 +25,8 @@ from __future__ import annotations
 import io
 import logging
 import os
+import platform
+import socket
 import sys
 import uuid
 from datetime import datetime, timezone
@@ -45,11 +47,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from src import __version__
-from src.db import delete_analysis, get_analysis, list_analyses, save_analysis
+from src.db import _validate_id, delete_analysis, get_analysis, list_analyses, save_analysis
 from src.pipeline_service import (
     PipelineConfig,
+    _DEFAULT_MAX_PROCESSING_EDGE,
+    _MAX_INPUT_DIMENSION,
+    _MAX_INPUT_PIXELS,
     _SUPPORTED_ARUCO_DICTS,
     _SUPPORTED_BIN_METHODS,
+    _SUPPORTED_EXPOSURES,
     _SUPPORTED_PROFILES,
     analyze_image_array,
 )
@@ -79,13 +85,20 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
 )
 
-# CORS: allow all origins during development.
-# Restrict to specific origins before production deployment.
+def _get_cors_origins() -> list[str]:
+    """Return allowed CORS origins from env vars, defaulting to ['*'] for local dev."""
+    raw = os.getenv("CRACKGAUGE_CORS_ORIGINS") or os.getenv("ALLOWED_ORIGINS") or ""
+    origins = [origin.strip() for origin in raw.split(",") if origin.strip()]
+    return origins if origins else ["*"]
+
+
+# CORS: configurable via CRACKGAUGE_CORS_ORIGINS (or ALLOWED_ORIGINS); defaults to
+# wildcard during local development.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=_get_cors_origins(),
     allow_credentials=False,
-    allow_methods=["GET", "POST"],
+    allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
 
@@ -102,6 +115,24 @@ _ALLOWED_EXTENSIONS = frozenset(
 )
 _MIN_IMAGE_EDGE = 16    # px  — matches pipeline_service lower bound
 _MAX_IMAGE_EDGE = 8000  # px  — practical sanity cap for web uploads
+_HTTP_422_STATUS = getattr(status, "HTTP_422_UNPROCESSABLE_CONTENT", 422)
+
+
+def _validate_client_id(x_client_id: Optional[str]) -> Optional[str]:
+    """Validate optional X-Client-Id header, raising HTTP 400 if malformed."""
+    if x_client_id is None:
+        return None
+    cleaned = x_client_id.strip()
+    if not cleaned:
+        return None
+    try:
+        _validate_id(cleaned, "client_id")
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_client_id", "message": str(exc)},
+        ) from exc
+    return cleaned
 
 
 # ---------------------------------------------------------------------------
@@ -117,7 +148,7 @@ def _decode_upload(file_bytes: bytes, filename: str) -> np.ndarray:
     image = cv2.imdecode(buf, cv2.IMREAD_COLOR)
     if image is None:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=_HTTP_422_STATUS,
             detail={
                 "error": "image_decode_failed",
                 "message": (
@@ -138,7 +169,7 @@ def _validate_upload(upload: UploadFile, raw_bytes: bytes) -> None:
     n_bytes = len(raw_bytes)
     if n_bytes == 0:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=_HTTP_422_STATUS,
             detail={"error": "empty_file", "message": "Uploaded file is empty."},
         )
     if n_bytes > _MAX_UPLOAD_BYTES:
@@ -181,7 +212,7 @@ def _validate_image_dimensions(image: np.ndarray) -> None:
     h, w = image.shape[:2]
     if h < _MIN_IMAGE_EDGE or w < _MIN_IMAGE_EDGE:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=_HTTP_422_STATUS,
             detail={
                 "error": "image_too_small",
                 "message": (
@@ -192,7 +223,7 @@ def _validate_image_dimensions(image: np.ndarray) -> None:
         )
     if h > _MAX_IMAGE_EDGE or w > _MAX_IMAGE_EDGE:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=_HTTP_422_STATUS,
             detail={
                 "error": "image_too_large",
                 "message": (
@@ -215,6 +246,7 @@ def _build_config(
     reference_length_mm: Optional[float],
     reference_length_px: Optional[float],
     aruco_dictionary: str,
+    exposure_condition: str = "humid_outdoor",
 ) -> PipelineConfig:
     """Construct and validate a PipelineConfig; raise HTTPException(422) on error."""
     try:
@@ -230,13 +262,14 @@ def _build_config(
             reference_length_mm=reference_length_mm,
             reference_length_px=reference_length_px,
             aruco_dictionary=aruco_dictionary,
+            exposure_condition=exposure_condition,
             save_to_disk=False,
         )
         cfg.validate()
         return cfg
     except ValueError as exc:
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=_HTTP_422_STATUS,
             detail={"error": "invalid_configuration", "message": str(exc)},
         ) from exc
 
@@ -264,11 +297,20 @@ async def health() -> dict:
     return {
         "status": "healthy",
         "version": __version__,
+        "platform": platform.platform(),
+        "architecture": platform.machine(),
+        "python_version": platform.python_version(),
+        "opencv_version": getattr(cv2, "__version__", "unknown"),
+        "hostname": socket.gethostname(),
         "supported_segmentation_profiles": list(_SUPPORTED_PROFILES),
         "supported_bin_methods": list(_SUPPORTED_BIN_METHODS),
         "supported_aruco_dictionaries": list(_SUPPORTED_ARUCO_DICTS),
+        "supported_exposure_conditions": list(_SUPPORTED_EXPOSURES),
         "aruco_available": aruco_available,
         "max_upload_bytes": _MAX_UPLOAD_BYTES,
+        "default_max_processing_edge": _DEFAULT_MAX_PROCESSING_EDGE,
+        "max_input_pixels": _MAX_INPUT_PIXELS,
+        "max_input_dimension": _MAX_INPUT_DIMENSION,
         "allowed_extensions": sorted(_ALLOWED_EXTENSIONS),
     }
 
@@ -329,6 +371,10 @@ async def analyze(
         Optional[str],
         Header(description="Optional client / operator identifier for history ownership"),
     ] = None,
+    exposure_condition: Annotated[
+        str,
+        Form(description=f"Environmental exposure condition. One of: {', '.join(_SUPPORTED_EXPOSURES)}"),
+    ] = "humid_outdoor",
 ) -> JSONResponse:
     """Upload a concrete-surface image and receive crack measurements.
 
@@ -358,6 +404,9 @@ async def analyze(
 
     Specifying more than one source is rejected with HTTP 422.
     """
+    # 0. Validate optional client ID header before doing work
+    validated_client_id = _validate_client_id(x_client_id)
+
     # 1. Read upload bytes
     try:
         raw_bytes = await file.read()
@@ -383,6 +432,7 @@ async def analyze(
         reference_length_mm=reference_length_mm,
         reference_length_px=reference_length_px,
         aruco_dictionary=aruco_dictionary,
+        exposure_condition=exposure_condition,
     )
 
     # 4. Decode image (pure bytes → NumPy array; no disk I/O)
@@ -401,7 +451,7 @@ async def analyze(
     except ValueError as exc:
         # Configuration / image errors raised inside the service
         raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=_HTTP_422_STATUS,
             detail={"error": "pipeline_error", "message": str(exc)},
         ) from exc
     except Exception as exc:
@@ -424,7 +474,7 @@ async def analyze(
     result["segmentation_profile"] = segmentation_profile
 
     try:
-        save_analysis(result, client_id=x_client_id or "default")
+        save_analysis(result, client_id=validated_client_id or "default")
     except Exception as exc:
         logger.warning("Could not persist analysis %s to SQLite: %s", analysis_id, exc)
 
@@ -446,9 +496,15 @@ async def get_history(
     x_client_id: Annotated[Optional[str], Header()] = None,
 ) -> dict:
     """Return past analysis records without heavy base64 visual blobs."""
+    validated_client_id = _validate_client_id(x_client_id)
     try:
-        items, total = list_analyses(client_id=x_client_id, limit=limit, offset=offset)
+        items, total = list_analyses(client_id=validated_client_id, limit=limit, offset=offset)
         return {"analyses": items, "total": total, "limit": limit, "offset": offset}
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_client_id", "message": str(exc)},
+        ) from exc
     except Exception as exc:
         logger.exception("Failed to query analysis history: %s", exc)
         raise HTTPException(
@@ -466,7 +522,20 @@ async def export_all_history_csv(
     x_client_id: Annotated[Optional[str], Header()] = None,
 ) -> Response:
     """Export summary metrics of all saved analyses as a combined CSV spreadsheet."""
-    items, _ = list_analyses(client_id=x_client_id, limit=200)
+    validated_client_id = _validate_client_id(x_client_id)
+    try:
+        items, _ = list_analyses(client_id=validated_client_id, limit=200)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_client_id", "message": str(exc)},
+        ) from exc
+    except Exception as exc:
+        logger.exception("Failed to export history CSV: %s", exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"error": "export_failed", "message": str(exc)},
+        ) from exc
     csv_content = generate_history_csv(items)
     return Response(
         content=csv_content,
@@ -546,11 +615,18 @@ async def delete_history_item(
 )
 async def download_history_pdf(
     analysis_id: str,
+    report_mode: Annotated[str, Query(description="Report format: 'simple' or 'engineer'")] = "engineer",
     x_client_id: Annotated[Optional[str], Header()] = None,
 ) -> Response:
     """Generate and download a professional PDF inspection report."""
+    validated_client_id = _validate_client_id(x_client_id)
     try:
-        record = get_analysis(analysis_id, client_id=x_client_id)
+        record = get_analysis(analysis_id, client_id=validated_client_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_id", "message": str(exc)},
+        ) from exc
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -564,7 +640,7 @@ async def download_history_pdf(
         )
 
     try:
-        pdf_bytes = await run_in_threadpool(generate_pdf_report, record)
+        pdf_bytes = await run_in_threadpool(generate_pdf_report, record, report_mode)
     except Exception as exc:
         logger.exception("Failed to generate PDF for %s: %s", analysis_id, exc)
         raise HTTPException(
@@ -587,10 +663,11 @@ async def download_history_pdf(
 )
 async def generate_pdf_from_payload(
     payload: Annotated[Dict[str, Any], Body(description="Full analysis JSON payload")],
+    report_mode: Annotated[str, Query(description="Report format: 'simple' or 'engineer'")] = "engineer",
 ) -> Response:
     """Generate a PDF report directly from the current analysis payload."""
     try:
-        pdf_bytes = await run_in_threadpool(generate_pdf_report, payload)
+        pdf_bytes = await run_in_threadpool(generate_pdf_report, payload, report_mode)
     except Exception as exc:
         logger.exception("Failed to generate PDF from payload: %s", exc)
         raise HTTPException(
@@ -617,7 +694,20 @@ async def download_history_csv(
     x_client_id: Annotated[Optional[str], Header()] = None,
 ) -> Response:
     """Export quantitative measurement values for an analysis as CSV."""
-    record = get_analysis(analysis_id, client_id=x_client_id)
+    validated_client_id = _validate_client_id(x_client_id)
+    try:
+        record = get_analysis(analysis_id, client_id=validated_client_id)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_id", "message": str(exc)},
+        ) from exc
+    except Exception as exc:
+        logger.exception("Failed to fetch analysis %s for CSV: %s", analysis_id, exc)
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail={"error": "fetch_failed", "message": str(exc)},
+        ) from exc
     if not record:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,

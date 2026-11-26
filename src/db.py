@@ -7,13 +7,17 @@ ownership rules.
 
 from __future__ import annotations
 
+import contextlib
 import json
+import logging
 import os
 import re
 import sqlite3
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
+
+logger = logging.getLogger("crackvision.db")
 
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _DEFAULT_DB_PATH = os.path.join(_PROJECT_ROOT, "data", "crackgauge.db")
@@ -39,9 +43,6 @@ def get_db_path(custom_path: Optional[str] = None) -> str:
     return _DEFAULT_DB_PATH
 
 
-import contextlib
-
-
 @contextlib.contextmanager
 def _get_connection(db_path: Optional[str] = None):
     """Yield an open sqlite3 connection and guarantee it is closed on exit."""
@@ -54,9 +55,19 @@ def _get_connection(db_path: Optional[str] = None):
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
     try:
-        conn.execute("PRAGMA journal_mode = WAL;")
-    except Exception:
-        pass
+        wal_row = conn.execute("PRAGMA journal_mode = WAL;").fetchone()
+        if not wal_row or str(wal_row[0]).lower() != "wal":
+            logger.warning(
+                "SQLite WAL mode unavailable for %s (active mode: %s); falling back.",
+                resolved_path,
+                wal_row[0] if wal_row else "unknown",
+            )
+    except Exception as exc:
+        logger.warning(
+            "Failed to enable SQLite WAL mode for %s: %s",
+            resolved_path,
+            exc,
+        )
     try:
         yield conn
     finally:
@@ -95,10 +106,14 @@ def init_db(db_path: Optional[str] = None) -> None:
                 dimensions_height INTEGER NOT NULL,
                 summary_json TEXT NOT NULL,
                 components_json TEXT NOT NULL,
-                visuals_json TEXT NOT NULL
+                visuals_json TEXT NOT NULL,
+                consequences_json TEXT
             );
             """
         )
+        cols = {r[1] for r in conn.execute("PRAGMA table_info(analyses);").fetchall()}
+        if "consequences_json" not in cols:
+            conn.execute("ALTER TABLE analyses ADD COLUMN consequences_json TEXT;")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_analyses_timestamp ON analyses(timestamp DESC);"
         )
@@ -144,6 +159,7 @@ def save_analysis(
     dimensions = data.get("dimensions") or {"width": 0, "height": 0}
     components = data.get("components") or []
     visuals = data.get("visuals") or {}
+    consequences = data.get("consequences")
     calibration = summary.get("calibration") or {}
 
     is_calibrated = 1 if calibration.get("is_calibrated") else 0
@@ -165,7 +181,7 @@ def save_analysis(
                 component_count, dominant_angle_deg, dominant_type,
                 crack_coverage_percent, crack_pixels,
                 dimensions_width, dimensions_height,
-                summary_json, components_json, visuals_json
+                summary_json, components_json, visuals_json, consequences_json
             ) VALUES (
                 ?, ?, ?, ?, ?,
                 ?, ?, ?,
@@ -177,7 +193,7 @@ def save_analysis(
                 ?, ?, ?,
                 ?, ?,
                 ?, ?,
-                ?, ?, ?
+                ?, ?, ?, ?
             );
             """,
             (
@@ -208,6 +224,7 @@ def save_analysis(
                 json.dumps(summary),
                 json.dumps(components),
                 json.dumps(visuals),
+                json.dumps(consequences) if consequences is not None else None,
             ),
         )
         conn.commit()
@@ -325,8 +342,15 @@ def get_analysis(
         visuals = json.loads(row["visuals_json"])
     except Exception:
         visuals = {}
+    consequences = None
+    if "consequences_json" in row.keys() and row["consequences_json"]:
+        try:
+            consequences = json.loads(row["consequences_json"])
+        except Exception:
+            consequences = None
 
-    return {
+    proc_res = summary.get("processing_resolution") if isinstance(summary, dict) else None
+    record = {
         "analysis_id": row["id"],
         "client_id": row["client_id"],
         "image_name": row["image_name"],
@@ -339,7 +363,17 @@ def get_analysis(
         "summary": summary,
         "components": components,
         "visuals": visuals,
+        "consequences": consequences,
     }
+    if isinstance(proc_res, dict):
+        record["processing_dimensions"] = {
+            "width": proc_res.get("processing_width"),
+            "height": proc_res.get("processing_height"),
+            "resize_scale": proc_res.get("resize_scale"),
+            "was_resized": proc_res.get("was_resized"),
+            "max_processing_edge": proc_res.get("max_processing_edge"),
+        }
+    return record
 
 
 def delete_analysis(

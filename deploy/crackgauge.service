@@ -1,0 +1,19 @@
+[Unit]
+Description=CrackGauge FastAPI Crack Measurement Backend
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=<pi-username>
+Group=<pi-username>
+WorkingDirectory=/home/<pi-username>/CrackGauge
+Environment="PYTHONUNBUFFERED=1"
+# Restrict CORS in production when serving frontend from another LAN origin:
+# Environment="CRACKGAUGE_CORS_ORIGINS=http://localhost:5173,http://<pi-hostname>.local:5173"
+ExecStart=/home/<pi-username>/CrackGauge/venv/bin/python -m uvicorn src.api:app --host 0.0.0.0 --port 8000 --workers 1 --log-level info
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

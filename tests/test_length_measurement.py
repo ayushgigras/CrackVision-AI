@@ -73,6 +73,29 @@ class TestCrackLength(unittest.TestCase):
 
         self.assertAlmostEqual(measured, 79.0, places=2)
 
+    def test_directional_bridging_preserves_parallel_cracks_and_bridges_collinear(self):
+        """Directional bridging should bridge collinear 4px gaps without merging parallel cracks."""
+        # Parallel 4px-separated horizontal cracks
+        par_mask = np.zeros((128, 256), dtype=np.uint8)
+        par_mask[50:54, 40:200] = 255
+        par_mask[58:62, 40:200] = 255
+        par_res = measure_crack_lengths(par_mask, enable_gap_closing=True, gap_closing_ksize=7)
+        self.assertEqual(par_res["raw_component_count"], 2)
+        self.assertEqual(par_res["component_count"], 2)
+        self.assertEqual(par_res["reconstructed_gap_length_px"], 0.0)
+        self.assertEqual(len(par_res["bridged_segments"]), 0)
+
+        # Collinear 4px-separated horizontal segments
+        col_mask = np.zeros((128, 256), dtype=np.uint8)
+        col_mask[60:64, 40:118] = 255
+        col_mask[60:64, 123:200] = 255
+        col_res = measure_crack_lengths(col_mask, enable_gap_closing=True, gap_closing_ksize=7)
+        self.assertEqual(col_res["raw_component_count"], 2)
+        self.assertEqual(col_res["component_count"], 1)
+        self.assertGreater(col_res["reconstructed_gap_length_px"], 0.0)
+        self.assertEqual(len(col_res["bridged_segments"]), 1)
+        self.assertGreater(col_res["total_length_px"], col_res["observed_length_px"])
+
     def test_vertical_known_skeleton_length(self):
         """A supplied vertical skeleton should measure exactly 79 pixels."""
         mask = np.zeros((100, 100), dtype=np.uint8)
@@ -90,6 +113,29 @@ class TestCrackLength(unittest.TestCase):
         measured = result["total_length_px"]
 
         self.assertAlmostEqual(measured, 79.0, places=2)
+
+    def test_directional_bridging_preserves_parallel_cracks_and_bridges_collinear(self):
+        """Directional bridging should bridge collinear 4px gaps without merging parallel cracks."""
+        # Parallel 4px-separated horizontal cracks
+        par_mask = np.zeros((128, 256), dtype=np.uint8)
+        par_mask[50:54, 40:200] = 255
+        par_mask[58:62, 40:200] = 255
+        par_res = measure_crack_lengths(par_mask, enable_gap_closing=True, gap_closing_ksize=7)
+        self.assertEqual(par_res["raw_component_count"], 2)
+        self.assertEqual(par_res["component_count"], 2)
+        self.assertEqual(par_res["reconstructed_gap_length_px"], 0.0)
+        self.assertEqual(len(par_res["bridged_segments"]), 0)
+
+        # Collinear 4px-separated horizontal segments
+        col_mask = np.zeros((128, 256), dtype=np.uint8)
+        col_mask[60:64, 40:118] = 255
+        col_mask[60:64, 123:200] = 255
+        col_res = measure_crack_lengths(col_mask, enable_gap_closing=True, gap_closing_ksize=7)
+        self.assertEqual(col_res["raw_component_count"], 2)
+        self.assertEqual(col_res["component_count"], 1)
+        self.assertGreater(col_res["reconstructed_gap_length_px"], 0.0)
+        self.assertEqual(len(col_res["bridged_segments"]), 1)
+        self.assertGreater(col_res["total_length_px"], col_res["observed_length_px"])
 
 
 if __name__ == "__main__":
