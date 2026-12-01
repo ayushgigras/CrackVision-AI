@@ -1,7 +1,13 @@
 # Virtual Environments
 venv/
+ml_venv/
 .venv/
 env/
+
+# ML datasets, wheel caches, and experimental model artifacts
+ml_datasets/
+pi_wheels/
+models/
 
 # Python bytecode & caches
 __pycache__/

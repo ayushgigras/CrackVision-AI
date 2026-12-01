@@ -43,6 +43,13 @@ export default function EngineerResults({
   const calibration = summary.calibration || {};
   const isCalibrated = Boolean(calibration.is_calibrated);
   const consequences = result?.consequences;
+  const reliability = summary.reliability || null;
+  const autoSelection = summary.auto_selection || null;
+  const segmentationSkipped = summary.gap_closing_method === 'skipped_unsuitable_input';
+  const measurementsSuppressed = Boolean(
+    reliability?.measurements_suppressed_in_primary_view ||
+    (reliability?.status && reliability.status !== 'crack_like_detected')
+  );
 
   const fmt = (num, decimals = 2) => {
     if (num === null || num === undefined || Number.isNaN(Number(num))) return '—';
@@ -70,7 +77,9 @@ export default function EngineerResults({
         <div className="classification-info">
           <span className="classification-label">{t(lang, 'lbl_orientation')}</span>
           <span className="classification-value">
-            {translateOrientation(lang, summary.dominant_type)} ({fmt(summary.dominant_angle_deg, 1)}°)
+            {segmentationSkipped
+              ? t(lang, 'lbl_not_measured')
+              : `${translateOrientation(lang, summary.dominant_type)} (${fmt(summary.dominant_angle_deg, 1)}°)`}
           </span>
         </div>
         {consequences && (
@@ -80,16 +89,65 @@ export default function EngineerResults({
         )}
       </div>
 
+      {/* Reliability & Auto-Profile Screening Banners */}
+      {reliability && (
+        <section className={`card reliability-card state-${reliability.status}`} style={{ marginBottom: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <strong>
+              {t(lang, 'rel_section_title')}: {lang === 'hi' ? reliability.label_hi : reliability.label_en}
+            </strong>
+            {Array.isArray(reliability.flags) && reliability.flags.length > 0 && (
+              <span className="muted-note">
+                {t(lang, 'rel_flags_lbl')}: {reliability.flags.join(', ')}
+              </span>
+            )}
+          </div>
+          <p className="muted-note" style={{ marginTop: '6px' }}>
+            {lang === 'hi' ? reliability.guidance_hi : reliability.guidance_en}
+          </p>
+          <p className="muted-note" style={{ marginTop: '4px' }}>
+            {lang === 'hi' ? reliability.safety_notice_hi : reliability.safety_notice_en}
+          </p>
+          {measurementsSuppressed && (
+            <div className="notice-inline warn" style={{ marginTop: '8px' }}>
+              {t(lang, 'rel_eng_diag_title')}
+            </div>
+          )}
+        </section>
+      )}
+
+      {autoSelection && (
+        <section className="card" style={{ marginBottom: '16px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px' }}>
+            <span>
+              <strong>{t(lang, 'auto_selected_lbl')}:</strong> {autoSelection.selected_profile}
+              {autoSelection.fallback_used && ` (${t(lang, 'auto_fallback_lbl')}: ${autoSelection.fallback_from})`}
+            </span>
+          </div>
+          <p className="muted-note" style={{ marginTop: '4px' }}>
+            <strong>{t(lang, 'auto_rationale_lbl')}:</strong> {autoSelection.rationale}
+          </p>
+        </section>
+      )}
+
       {/* Responsive 2-column grid on desktop for Overview + Visuals */}
       <div className="eng-two-col">
         {/* A. Measurement Overview */}
         <section className="card">
-          <h3 className="section-heading">{t(lang, 'sec_overview')}</h3>
+          <h3 className="section-heading">
+            {segmentationSkipped
+              ? t(lang, 'lbl_seg_skipped')
+              : measurementsSuppressed
+                ? t(lang, 'rel_eng_diag_title')
+                : t(lang, 'sec_overview')}
+          </h3>
           <div className="metrics-grid">
             <div className="metric-card highlight">
               <div className="metric-header">{t(lang, 'lbl_max_width')}</div>
               <div className="metric-primary-val">
-                {isCalibrated && summary.max_width_mm !== undefined ? (
+                {segmentationSkipped ? (
+                  t(lang, 'lbl_not_measured')
+                ) : isCalibrated && summary.max_width_mm !== undefined ? (
                   <>
                     {fmt(summary.max_width_mm, 2)} <span className="metric-unit">mm</span>
                   </>
@@ -100,14 +158,20 @@ export default function EngineerResults({
                 )}
               </div>
               <div className="metric-secondary-val">
-                {isCalibrated ? `${fmt(summary.max_width_px, 1)} px` : t(lang, 'lbl_uncalibrated_short')}
+                {segmentationSkipped
+                  ? t(lang, 'lbl_seg_skipped')
+                  : isCalibrated
+                    ? `${fmt(summary.max_width_px, 1)} px`
+                    : t(lang, 'lbl_uncalibrated_short')}
               </div>
             </div>
 
             <div className="metric-card">
               <div className="metric-header">{t(lang, 'lbl_total_length')}</div>
               <div className="metric-primary-val">
-                {isCalibrated && summary.total_length_mm !== undefined ? (
+                {segmentationSkipped ? (
+                  t(lang, 'lbl_not_measured')
+                ) : isCalibrated && summary.total_length_mm !== undefined ? (
                   <>
                     {fmt(summary.total_length_mm, 1)} <span className="metric-unit">mm</span>
                   </>
@@ -118,16 +182,20 @@ export default function EngineerResults({
                 )}
               </div>
               <div className="metric-secondary-val">
-                {isCalibrated
-                  ? `${fmt(summary.total_length_px, 1)} px`
-                  : `${summary.component_count ?? 0} ${t(lang, 'lbl_components')}`}
+                {segmentationSkipped
+                  ? t(lang, 'lbl_not_measured')
+                  : isCalibrated
+                    ? `${fmt(summary.total_length_px, 1)} px`
+                    : `${summary.component_count ?? 0} ${t(lang, 'lbl_components')}`}
               </div>
             </div>
 
             <div className="metric-card">
               <div className="metric-header">{t(lang, 'lbl_mean_width')}</div>
               <div className="metric-primary-val">
-                {isCalibrated && summary.mean_width_mm !== undefined ? (
+                {segmentationSkipped ? (
+                  t(lang, 'lbl_not_measured')
+                ) : isCalibrated && summary.mean_width_mm !== undefined ? (
                   <>
                     {fmt(summary.mean_width_mm, 2)} <span className="metric-unit">mm</span>
                   </>
@@ -138,21 +206,34 @@ export default function EngineerResults({
                 )}
               </div>
               <div className="metric-secondary-val">
-                {t(lang, 'lbl_median_width')}:{' '}
-                {isCalibrated && summary.median_width_mm !== undefined
-                  ? `${fmt(summary.median_width_mm, 2)} mm`
-                  : `${fmt(summary.median_width_px, 1)} px`}
+                {segmentationSkipped ? (
+                  t(lang, 'lbl_not_measured')
+                ) : (
+                  <>
+                    {t(lang, 'lbl_median_width')}:{' '}
+                    {isCalibrated && summary.median_width_mm !== undefined
+                      ? `${fmt(summary.median_width_mm, 2)} mm`
+                      : `${fmt(summary.median_width_px, 1)} px`}
+                  </>
+                )}
               </div>
             </div>
 
             <div className="metric-card">
               <div className="metric-header">{t(lang, 'lbl_coverage')}</div>
               <div className="metric-primary-val">
-                {fmt(summary.crack_coverage_percent, 2)} <span className="metric-unit">%</span>
+                {segmentationSkipped ? (
+                  t(lang, 'lbl_not_measured')
+                ) : (
+                  <>
+                    {fmt(summary.crack_coverage_percent, 2)} <span className="metric-unit">%</span>
+                  </>
+                )}
               </div>
               <div className="metric-secondary-val">
-                {Number(summary.crack_pixels || 0).toLocaleString()} px | {summary.component_count ?? 0}{' '}
-                {t(lang, 'lbl_components')}
+                {segmentationSkipped
+                  ? t(lang, 'lbl_seg_skipped')
+                  : `${Number(summary.crack_pixels || 0).toLocaleString()} px | ${summary.component_count ?? 0} ${t(lang, 'lbl_components')}`}
               </div>
             </div>
           </div>
@@ -269,17 +350,21 @@ export default function EngineerResults({
           <div className="facts-item">
             <span className="facts-item-label">{t(lang, 'lbl_observed_len')}</span>
             <span className="facts-item-val">
-              {summary.observed_length_px !== undefined && summary.observed_length_px !== null
-                ? `${fmt(summary.observed_length_px, 1)} px`
-                : t(lang, 'lbl_not_recorded')}
+              {segmentationSkipped
+                ? t(lang, 'lbl_not_measured')
+                : summary.observed_length_px !== undefined && summary.observed_length_px !== null
+                  ? `${fmt(summary.observed_length_px, 1)} px`
+                  : t(lang, 'lbl_not_recorded')}
             </span>
           </div>
           <div className="facts-item">
             <span className="facts-item-label">{t(lang, 'lbl_gap_len')}</span>
             <span className="facts-item-val">
-              {summary.reconstructed_gap_length_px !== undefined && summary.reconstructed_gap_length_px !== null
-                ? `${fmt(summary.reconstructed_gap_length_px, 1)} px`
-                : t(lang, 'lbl_not_recorded')}
+              {segmentationSkipped
+                ? t(lang, 'lbl_not_measured')
+                : summary.reconstructed_gap_length_px !== undefined && summary.reconstructed_gap_length_px !== null
+                  ? `${fmt(summary.reconstructed_gap_length_px, 1)} px`
+                  : t(lang, 'lbl_not_recorded')}
             </span>
           </div>
           <div className="facts-item">
@@ -522,7 +607,9 @@ export default function EngineerResults({
             )}
           </div>
         ) : (
-          <p className="muted-note">{t(lang, 'lbl_not_recorded')}</p>
+          <p className="muted-note">
+            {segmentationSkipped ? t(lang, 'lbl_seg_skipped') : t(lang, 'lbl_not_recorded')}
+          </p>
         )}
       </section>
 

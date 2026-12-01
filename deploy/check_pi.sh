@@ -30,6 +30,7 @@ required = [
     ("reportlab", "reportlab"),
     ("fastapi", "fastapi"),
     ("uvicorn", "uvicorn"),
+    ("argon2", "argon2-cffi"),
 ]
 
 missing = []

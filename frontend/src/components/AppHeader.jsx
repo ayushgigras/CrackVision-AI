@@ -14,6 +14,8 @@ export default function AppHeader({
   onOpenHistory,
   onCheckHealth,
   onGoHome,
+  authUser,
+  onLogout,
 }) {
   const statusLabel =
     backendStatus === 'online'
@@ -54,6 +56,21 @@ export default function AppHeader({
             <span className={`status-dot ${backendStatus === 'online' ? 'online' : 'offline'}`} aria-hidden="true" />
             <span>{statusLabel}</span>
           </button>
+
+          {authUser && (
+            <div className="user-pill">
+              <span className="user-pill-name" title={`${t(lang, 'auth_signed_in_as')} ${authUser.username}`}>
+                {authUser.username}
+              </span>
+              <button
+                type="button"
+                className="btn-logout"
+                onClick={onLogout}
+              >
+                {t(lang, 'auth_logout')}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 

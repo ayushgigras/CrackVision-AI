@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import {
   getSimpleNextSteps,
   t,
+  translateReliabilityFlags,
   translateRiskCategory,
 } from '../i18n/translations';
 import SafetyNotice from './SafetyNotice';
@@ -19,11 +20,36 @@ export default function SimpleResults({
   const calibration = summary.calibration || {};
   const isCalibrated = Boolean(calibration.is_calibrated);
   const crackPixels = Number(summary.crack_pixels || 0);
-  const hasCrack = crackPixels > 0;
+  const reliability = summary.reliability || null;
+  const relState = reliability?.status || (crackPixels > 0 ? 'crack_like_detected' : 'no_reliable_crack_detected');
+  const measurementsSuppressed = Boolean(
+    reliability?.measurements_suppressed_in_primary_view ||
+    relState !== 'crack_like_detected'
+  );
+  const hasCrack = crackPixels > 0 && !measurementsSuppressed;
   const riskCategory = result?.consequences?.overall_risk_category;
   const backendExposureUnknown = result?.consequences?.exposure_condition === 'unknown';
   const exposureUnknown = Boolean(isUncertainLocation || backendExposureUnknown);
-  const nextSteps = getSimpleNextSteps(lang, result, exposureUnknown);
+  const autoSelection = summary.auto_selection;
+
+  const relLabel = reliability
+    ? (lang === 'hi' ? reliability.label_hi : reliability.label_en)
+    : (hasCrack ? t(lang, 'res_crack_detected') : t(lang, 'res_no_crack'));
+  const relGuidance = reliability
+    ? (lang === 'hi' ? reliability.guidance_hi : reliability.guidance_en)
+    : (!hasCrack ? t(lang, 'res_no_crack_desc') : '');
+  const relSafety = reliability
+    ? (lang === 'hi' ? reliability.safety_notice_hi : reliability.safety_notice_en)
+    : '';
+  const relReasons = translateReliabilityFlags(lang, reliability?.flags);
+
+  const nextSteps =
+    relState === 'crack_like_detected'
+      ? getSimpleNextSteps(lang, result, exposureUnknown)
+      : [
+          relGuidance || t(lang, 'res_no_crack_desc'),
+          relSafety || t(lang, 'step_no_crack_2'),
+        ];
 
   const fmt = (val, decimals = 2) => {
     if (val === null || val === undefined || Number.isNaN(Number(val))) return '—';
@@ -35,22 +61,77 @@ export default function SimpleResults({
     calibration.calibration_quality === 'poor' ||
     (Array.isArray(calibration.warnings) && calibration.warnings.length > 0);
 
+  // Dedicated bilingual rejection screen for unsuitable_input
+  if (relState === 'unsuitable_input') {
+    return (
+      <div className="results-wrapper">
+        <div className="status-banner none" role="alert">
+          <div className="status-banner-main">
+            <strong>{relLabel}</strong>
+          </div>
+          {relReasons && (
+            <p className="status-banner-desc" style={{ marginTop: '6px' }}>
+              <strong>{t(lang, 'rej_reason_lbl')}:</strong> {relReasons}
+            </p>
+          )}
+          {relGuidance && (
+            <p className="status-banner-desc" style={{ marginTop: '6px' }}>
+              {relGuidance}
+            </p>
+          )}
+          {relSafety && (
+            <p className="muted-note" style={{ marginTop: '6px' }}>
+              {relSafety}
+            </p>
+          )}
+        </div>
+
+        {result?.visuals?.original && (
+          <div className="visual-viewer-card">
+            <div className="viewer-canvas">
+              <img
+                src={result.visuals.original}
+                alt={t(lang, 'tab_original')}
+                className="viewer-canvas-img"
+              />
+            </div>
+            <div className="viewer-note-bar">{t(lang, 'tab_original')}</div>
+          </div>
+        )}
+
+        <SafetyNotice lang={lang} />
+
+        <div className="simple-bottom-actions">
+          <button type="button" className="btn-primary" onClick={onReset}>
+            {t(lang, 'btn_retake_upload')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   const activeImageSrc =
     imageTab === 'original' ? result?.visuals?.original : result?.visuals?.overlay;
 
   return (
     <div className="results-wrapper">
       {/* 1. Detection Status Banner */}
-      <div className={`status-banner ${hasCrack ? 'detected' : 'none'}`}>
+      <div className={`status-banner ${relState === 'crack_like_detected' ? 'detected' : 'none'}`}>
         <div className="status-banner-main">
-          <strong>{hasCrack ? t(lang, 'res_crack_detected') : t(lang, 'res_no_crack')}</strong>
+          <strong>{relLabel}</strong>
           {hasCrack && (
             <span className="risk-pill risk-neutral">
               {translateRiskCategory(lang, riskCategory, exposureUnknown)}
             </span>
           )}
         </div>
-        {!hasCrack && <p className="status-banner-desc">{t(lang, 'res_no_crack_desc')}</p>}
+        {relGuidance && <p className="status-banner-desc">{relGuidance}</p>}
+        {relSafety && <p className="muted-note" style={{ marginTop: '6px' }}>{relSafety}</p>}
+        {autoSelection?.selected_profile && (
+          <p className="muted-note" style={{ marginTop: '4px' }}>
+            {t(lang, 'auto_selected_lbl')}: <strong>{autoSelection.selected_profile}</strong>
+          </p>
+        )}
       </div>
 
       {/* 2. Highlighted / Original Image Switcher */}
@@ -88,8 +169,13 @@ export default function SimpleResults({
         <div className="viewer-note-bar">{t(lang, 'highlight_note')}</div>
       </div>
 
-      {/* 3. Always Display Width & Length Cards (mm if calibrated, px with clear notice if uncalibrated) */}
+      {/* 3. Display Width & Length Cards (withheld when reliability screening does not confirm crack) */}
       <div className="card">
+        {measurementsSuppressed ? (
+          <div className="notice-inline warn">
+            <strong>{relLabel}:</strong> {t(lang, 'rel_withheld_banner')}
+          </div>
+        ) : (
         <div className="simple-metrics-grid">
           <div className={`simple-metric-box ${hasCrack ? 'highlight' : ''}`}>
             <span className="metric-label">
@@ -131,21 +217,24 @@ export default function SimpleResults({
             </div>
           </div>
         </div>
-
-        {isCalibrated ? (
-          <p className="muted-note">{t(lang, 'cal_uncertainty_note')}</p>
-        ) : (
-          <div className="notice-inline warn" style={{ marginTop: '12px' }}>
-            <strong>{t(lang, 'uncal_title')}:</strong> {t(lang, 'uncal_desc')}
-          </div>
         )}
 
-        {hasTiltWarning && (
+        {!measurementsSuppressed && (
+          isCalibrated ? (
+            <p className="muted-note">{t(lang, 'cal_uncertainty_note')}</p>
+          ) : (
+            <div className="notice-inline warn" style={{ marginTop: '12px' }}>
+              <strong>{t(lang, 'uncal_title')}:</strong> {t(lang, 'uncal_desc')}
+            </div>
+          )
+        )}
+
+        {!measurementsSuppressed && hasTiltWarning && (
           <div className="notice-inline warn" style={{ marginTop: '10px' }}>
             {t(lang, 'cal_tilt_warn')}
           </div>
         )}
-        {exposureUnknown && (
+        {!measurementsSuppressed && exposureUnknown && (
           <div className="notice-inline info" style={{ marginTop: '10px' }}>
             {t(lang, 'exposure_uncertain_note')}
           </div>

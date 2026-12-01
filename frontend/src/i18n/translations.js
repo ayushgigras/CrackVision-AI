@@ -183,6 +183,42 @@ export const TRANSLATIONS = {
     hist_cal_mm: 'Calibrated (mm)',
     hist_cal_px: 'Uncalibrated (px only)',
 
+    profile_auto: 'Auto (Recommended)',
+    simple_auto_note: 'Automatic profile selection active — CrackGauge chooses the best segmentation profile for each photo.',
+    auto_selected_lbl: 'Selected Profile',
+    auto_rationale_lbl: 'Selection Rationale',
+    auto_fallback_lbl: 'Bounded fallback applied',
+
+    auth_login_title: 'Sign in to CrackGauge',
+    auth_register_title: 'Create Local Account',
+    auth_offline_note: '100% Offline Local Account — credentials and inspection history stay on this device only.',
+    auth_tab_login: 'Sign In',
+    auth_tab_register: 'Create Account',
+    auth_username_label: 'Username',
+    auth_username_ph: 'e.g. inspector_01',
+    auth_password_label: 'Password',
+    auth_password_ph: 'Minimum 8 characters',
+    auth_password_hint: 'Use 8+ characters. Stored locally with Argon2id hashing.',
+    auth_role_label: 'Default Role',
+    auth_role_operator: 'Field Operator (Simple Mode)',
+    auth_role_engineer: 'Structural Engineer (Engineer Mode)',
+    auth_btn_login: 'Sign In',
+    auth_btn_register: 'Create Account',
+    auth_submitting: 'Please wait...',
+    auth_logout: 'Log out',
+    auth_signed_in_as: 'Signed in as',
+    auth_err_required: 'Please enter both username and password.',
+    auth_err_failed: 'Authentication failed. Please check your credentials.',
+
+    rel_section_title: 'Offline Reliability Screening',
+    rel_withheld_banner: 'Primary measurements withheld — reliability screening did not confirm a crack-like feature.',
+    rel_eng_diag_title: 'Unconfirmed Diagnostic Metrics (Engineering Review Only)',
+    rel_flags_lbl: 'Screening Flags',
+    lbl_not_measured: 'Not measured',
+    lbl_seg_skipped: 'Segmentation skipped (unsuitable input)',
+    rej_reason_lbl: 'Reason',
+    btn_retake_upload: 'Retake / Upload Another Image',
+
     err_invalid_file: 'Please select a valid image file (JPEG, PNG, WebP, or BMP).',
     err_file_size: 'File exceeds the 20 MB size limit.',
     err_invalid_marker: 'Please enter a valid positive ArUco marker size (mm).',
@@ -390,6 +426,42 @@ export const TRANSLATIONS = {
     err_capture_failed: 'फोटो खींचने में समस्या हुई। कृपया दोबारा कोशिश करें।',
     err_network: 'सर्वर से संपर्क नहीं हो पा रहा। कृपया जाँच लें कि बैकएंड चालू है।',
     err_analysis_failed: 'जाँच पूरी नहीं हो सकी। कृपया फोटो बदलकर दोबारा कोशिश करें।',
+
+    profile_auto: 'ऑटो (अनुशंसित)',
+    simple_auto_note: 'स्वचालित प्रोफाइल चयन सक्रिय है — सिस्टम प्रत्येक फोटो के लिए उपयुक्त विधि चुनता है।',
+    auto_selected_lbl: 'चयनित प्रोफाइल',
+    auto_rationale_lbl: 'चयन का कारण',
+    auto_fallback_lbl: 'बैकअप प्रोफाइल लागू किया गया',
+
+    auth_login_title: 'CrackGauge में लॉग इन करें',
+    auth_register_title: 'नया लोकल खाता बनाएँ',
+    auth_offline_note: '100% ऑफलाइन लोकल खाता — पासवर्ड और जाँच इतिहास केवल इसी डिवाइस पर सुरक्षित रहता है।',
+    auth_tab_login: 'लॉग इन',
+    auth_tab_register: 'नया खाता',
+    auth_username_label: 'यूज़रनेम',
+    auth_username_ph: 'जैसे: inspector_01',
+    auth_password_label: 'पासवर्ड',
+    auth_password_ph: 'कम से कम 8 अक्षर',
+    auth_password_hint: 'कम से कम 8 अक्षर रखें। Argon2id से लोकल सुरक्षित है।',
+    auth_role_label: 'उपयोगकर्ता भूमिका',
+    auth_role_operator: 'फील्ड ऑपरेटर (आसान मोड)',
+    auth_role_engineer: 'स्ट्रक्चरल इंजीनियर (इंजीनियर मोड)',
+    auth_btn_login: 'लॉग इन करें',
+    auth_btn_register: 'खाता बनाएँ',
+    auth_submitting: 'प्रतीक्षा करें...',
+    auth_logout: 'लॉग आउट',
+    auth_signed_in_as: 'लॉग इन:',
+    auth_err_required: 'कृपया यूज़रनेम और पासवर्ड दोनों लिखें।',
+    auth_err_failed: 'लॉग इन असफल रहा। कृपया यूज़रनेम और पासवर्ड जांचें।',
+
+    rel_section_title: 'ऑफलाइन विश्वसनीयता जाँच',
+    rel_withheld_banner: 'मुख्य माप छिपाए गए हैं — विश्वसनीयता जाँच में स्पष्ट दरार की पुष्टि नहीं हुई।',
+    rel_eng_diag_title: 'अपुष्ट डायग्नोस्टिक माप (केवल इंजीनियरिंग समीक्षा हेतु)',
+    rel_flags_lbl: 'जाँच संकेत',
+    lbl_not_measured: 'माप नहीं हुआ',
+    lbl_seg_skipped: 'सेगमेंटेशन रोका गया (अनुपयुक्त छवि)',
+    rej_reason_lbl: 'कारण',
+    btn_retake_upload: 'दोबारा लें / दूसरी फोटो अपलोड करें',
   },
 };
 
@@ -535,4 +607,38 @@ export function getSimpleNextSteps(lang, result, isUncertainLocation = false) {
     return [t(lang, 'step_mod_1'), t(lang, 'step_mod_2')];
   }
   return [t(lang, 'step_low_1'), t(lang, 'step_low_2')];
+}
+
+export function translateReliabilityFlags(lang, flags) {
+  if (!Array.isArray(flags) || flags.length === 0) return '';
+  const mapEn = {
+    prominent_face_detected: 'Human face detected in frame',
+    heterogeneous_non_concrete_scene: 'Multi-object / non-concrete scene detected',
+    unsuitable_image_quality: 'Blank frame, severe blur, or extreme exposure',
+    uncertain_surface_suitability: 'Surface suitability could not be confirmed',
+    no_coherent_crack_component: 'No coherent crack-like component isolated',
+    low_local_contrast: 'Low contrast against surrounding surface',
+    high_fragmentation: 'Highly fragmented / scattered edge noise',
+    moderate_fragmentation: 'Moderately fragmented detections',
+    repetitive_linear_texture: 'Repetitive parallel surface texture (e.g., wood/fabric)',
+    regular_grid_pattern: 'Regular grid / joint pattern detected',
+    non_mineral_surface_cue: 'Warm / non-mineral surface coloration',
+    bright_core_shadow_cue: 'Parallel shadows flanking a bright strip/cable',
+  };
+  const mapHi = {
+    prominent_face_detected: 'फ़्रेम में मानव चेहरा पाया गया',
+    heterogeneous_non_concrete_scene: 'अनेक वस्तुओं वाला / गैर-कंक्रीट दृश्य',
+    unsuitable_image_quality: 'खाली फ़्रेम, अत्यधिक धुंधलापन या खराब रोशनी',
+    uncertain_surface_suitability: 'सतह की उपयुक्तता की पुष्टि नहीं हो सकी',
+    no_coherent_crack_component: 'कोई स्पष्ट दरार आकृति नहीं मिली',
+    low_local_contrast: 'आसपास की सतह की तुलना में बहुत कम कंट्रास्ट',
+    high_fragmentation: 'अत्यधिक बिखरे हुए छोटे किनारे/शोर',
+    moderate_fragmentation: 'मध्यम बिखराव वाले हिस्से',
+    repetitive_linear_texture: 'दोहराव वाली समानांतर सतह बनावट (जैसे लकड़ी/कपड़ा)',
+    regular_grid_pattern: 'नियमित ग्रिड / टाइल जोड़ पैटर्न',
+    non_mineral_surface_cue: 'गर्म / गैर-कंक्रीट सतह रंग',
+    bright_core_shadow_cue: 'चमकदार पट्टी/केबल के किनारे की समानांतर छाया',
+  };
+  const m = lang === 'hi' ? mapHi : mapEn;
+  return flags.map((f) => m[f] || f).join('; ');
 }

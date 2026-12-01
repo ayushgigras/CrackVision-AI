@@ -296,6 +296,17 @@ class TestApiHistoryAndReportingEndpoints(unittest.TestCase):
 
     def setUp(self):
         self.client = TestClient(app)
+        uname = f"hist_test_{os.getpid()}"
+        reg = self.client.post(
+            "/api/auth/register",
+            json={"username": uname, "password": "StrongPassword123!"},
+        )
+        if reg.status_code == 409:
+            reg = self.client.post(
+                "/api/auth/login",
+                json={"username": uname, "password": "StrongPassword123!"},
+            )
+        self.csrf_token = reg.json()["csrf_token"]
 
     def test_history_list_endpoint(self):
         response = self.client.get("/api/history")
@@ -330,7 +341,7 @@ class TestApiHistoryAndReportingEndpoints(unittest.TestCase):
             "/api/analyze",
             files={"file": ("hist_pdf_test.png", io.BytesIO(buf.tobytes()), "image/png")},
             data={"exposure_condition": "unknown"},
-            headers={"X-Client-Id": "test_pdf_client"},
+            headers={"X-Client-Id": "test_pdf_client", "X-CSRF-Token": self.csrf_token},
         )
         self.assertEqual(res_an.status_code, 200)
         aid = res_an.json()["analysis_id"]
@@ -371,7 +382,7 @@ class TestApiHistoryAndReportingEndpoints(unittest.TestCase):
         finally:
             self.client.delete(
                 f"/api/history/{aid}",
-                headers={"X-Client-Id": "test_pdf_client"},
+                headers={"X-Client-Id": "test_pdf_client", "X-CSRF-Token": self.csrf_token},
             )
 
     def test_export_all_history_csv_endpoint(self):
