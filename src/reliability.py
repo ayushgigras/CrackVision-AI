@@ -484,19 +484,31 @@ def assess_detection_reliability(
                 flags.append("repetitive_linear_texture")
 
     # Orthogonal regular grid / tile-joint pattern check
+    # Require continuous axis-spanning lines (>=45% coverage) with periodic spacing
     regular_grid_pattern = False
     if bbox_spread >= 0.55 and total_len >= max(h, w) * 2.5:
         row_frac = np.mean(mask_bin, axis=1)
         col_frac = np.mean(mask_bin, axis=0)
 
-        def _count_bands(frac: np.ndarray, thresh: float = 0.22) -> int:
+        def _periodic_grid_bands(frac: np.ndarray, thresh: float = 0.45) -> bool:
             active = frac >= thresh
             padded = np.concatenate(([False], active, [False]))
-            return int(np.count_nonzero(~padded[:-1] & padded[1:]))
+            starts = np.where(~padded[:-1] & padded[1:])[0]
+            ends = np.where(padded[:-1] & ~padded[1:])[0]
+            if len(starts) < 3:
+                return False
+            widths = ends - starts
+            if float(np.median(widths)) > max(14.0, 0.03 * len(frac)):
+                return False
+            centers = (starts + ends) * 0.5
+            spacings = np.diff(centers)
+            mean_sp = float(np.mean(spacings))
+            if mean_sp <= 1e-6:
+                return False
+            cv_sp = float(np.std(spacings)) / mean_sp
+            return cv_sp <= 0.35
 
-        h_bands = _count_bands(row_frac)
-        v_bands = _count_bands(col_frac)
-        if h_bands >= 3 and v_bands >= 3:
+        if _periodic_grid_bands(row_frac) and _periodic_grid_bands(col_frac):
             regular_grid_pattern = True
             flags.append("regular_grid_pattern")
 
