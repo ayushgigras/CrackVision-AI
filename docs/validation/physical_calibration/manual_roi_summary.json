@@ -1,0 +1,272 @@
+{
+  "dev_4": {
+    "n_photos": 4,
+    "calibration_success_count": 4,
+    "calibration_success_rate_pct": 100.0,
+    "mean_width": {
+      "mae_mm": 0.2085,
+      "rmse_mm": 0.3537,
+      "mean_pct_error": 13.53
+    },
+    "max_width": {
+      "mae_mm": 0.0425,
+      "rmse_mm": 0.0663,
+      "mean_pct_error": 3.33
+    },
+    "length": {
+      "mae_mm": 5.9213,
+      "rmse_mm": 9.2163,
+      "mean_pct_error": 12.34
+    },
+    "per_nominal_width": {
+      "0.48mm": {
+        "n_trials": 2,
+        "mean_w_avg_mm": 0.4624,
+        "mean_w_mae_mm": 0.0176,
+        "mean_w_rmse_mm": 0.0205,
+        "mean_w_pct_err": 3.68,
+        "max_w_avg_mm": 0.4849,
+        "max_w_mae_mm": 0.0116,
+        "max_w_rmse_mm": 0.0125,
+        "max_w_pct_err": 2.41,
+        "len_avg_mm": 46.3327,
+        "len_mae_mm": 1.6673,
+        "repeatability_mean_w_sd_mm": 0.0146,
+        "repeatability_mean_w_cv_pct": 3.17,
+        "repeatability_max_w_sd_mm": 0.0163,
+        "repeatability_max_w_cv_pct": 3.37
+      },
+      "0.96mm": {
+        "n_trials": 1,
+        "mean_w_avg_mm": 0.861,
+        "mean_w_mae_mm": 0.099,
+        "mean_w_rmse_mm": 0.099,
+        "mean_w_pct_err": 10.31,
+        "max_w_avg_mm": 0.9436,
+        "max_w_mae_mm": 0.0164,
+        "max_w_rmse_mm": 0.0164,
+        "max_w_pct_err": 1.71,
+        "len_avg_mm": 45.7863,
+        "len_mae_mm": 2.2137,
+        "repeatability_mean_w_sd_mm": null,
+        "repeatability_mean_w_cv_pct": null,
+        "repeatability_max_w_sd_mm": null,
+        "repeatability_max_w_cv_pct": null
+      },
+      "1.92mm": {
+        "n_trials": 1,
+        "mean_w_avg_mm": 1.2201,
+        "mean_w_mae_mm": 0.6999,
+        "mean_w_rmse_mm": 0.6999,
+        "mean_w_pct_err": 36.45,
+        "max_w_avg_mm": 1.7896,
+        "max_w_mae_mm": 0.1304,
+        "max_w_rmse_mm": 0.1304,
+        "max_w_pct_err": 6.79,
+        "len_avg_mm": 66.1369,
+        "len_mae_mm": 18.1369,
+        "repeatability_mean_w_sd_mm": null,
+        "repeatability_mean_w_cv_pct": null,
+        "repeatability_max_w_sd_mm": null,
+        "repeatability_max_w_cv_pct": null
+      }
+    }
+  },
+  "new_6": {
+    "n_photos": 6,
+    "calibration_success_count": 6,
+    "calibration_success_rate_pct": 100.0,
+    "mean_width": {
+      "mae_mm": 1.0828,
+      "rmse_mm": 1.717,
+      "mean_pct_error": 25.06
+    },
+    "max_width": {
+      "mae_mm": 0.3284,
+      "rmse_mm": 0.6029,
+      "mean_pct_error": 7.77
+    },
+    "length": {
+      "mae_mm": 18.4527,
+      "rmse_mm": 30.1762,
+      "mean_pct_error": 38.44
+    },
+    "per_nominal_width": {
+      "0.96mm": {
+        "n_trials": 1,
+        "mean_w_avg_mm": 0.8828,
+        "mean_w_mae_mm": 0.0772,
+        "mean_w_rmse_mm": 0.0772,
+        "mean_w_pct_err": 8.04,
+        "max_w_avg_mm": 0.9267,
+        "max_w_mae_mm": 0.0333,
+        "max_w_rmse_mm": 0.0333,
+        "max_w_pct_err": 3.47,
+        "len_avg_mm": 47.3687,
+        "len_mae_mm": 0.6313,
+        "repeatability_mean_w_sd_mm": null,
+        "repeatability_mean_w_cv_pct": null,
+        "repeatability_max_w_sd_mm": null,
+        "repeatability_max_w_cv_pct": null
+      },
+      "1.92mm": {
+        "n_trials": 1,
+        "mean_w_avg_mm": 1.82,
+        "mean_w_mae_mm": 0.1,
+        "mean_w_rmse_mm": 0.1,
+        "mean_w_pct_err": 5.21,
+        "max_w_avg_mm": 1.9429,
+        "max_w_mae_mm": 0.0229,
+        "max_w_rmse_mm": 0.0229,
+        "max_w_pct_err": 1.19,
+        "len_avg_mm": 46.5376,
+        "len_mae_mm": 1.4624,
+        "repeatability_mean_w_sd_mm": null,
+        "repeatability_mean_w_cv_pct": null,
+        "repeatability_max_w_sd_mm": null,
+        "repeatability_max_w_cv_pct": null
+      },
+      "2.88mm": {
+        "n_trials": 2,
+        "mean_w_avg_mm": 2.6829,
+        "mean_w_mae_mm": 0.1971,
+        "mean_w_rmse_mm": 0.2108,
+        "mean_w_pct_err": 6.85,
+        "max_w_avg_mm": 2.805,
+        "max_w_mae_mm": 0.075,
+        "max_w_rmse_mm": 0.0888,
+        "max_w_pct_err": 2.6,
+        "len_avg_mm": 45.7667,
+        "len_mae_mm": 2.2333,
+        "repeatability_mean_w_sd_mm": 0.1054,
+        "repeatability_mean_w_cv_pct": 3.93,
+        "repeatability_max_w_sd_mm": 0.0673,
+        "repeatability_max_w_cv_pct": 2.4
+      },
+      "4.80mm": {
+        "n_trials": 2,
+        "mean_w_avg_mm": 1.8373,
+        "mean_w_mae_mm": 2.9627,
+        "mean_w_rmse_mm": 2.9652,
+        "mean_w_pct_err": 61.72,
+        "max_w_avg_mm": 3.9179,
+        "max_w_mae_mm": 0.8821,
+        "max_w_rmse_mm": 1.04,
+        "max_w_pct_err": 18.38,
+        "len_avg_mm": 100.0779,
+        "len_mae_mm": 52.0779,
+        "repeatability_mean_w_sd_mm": 0.1715,
+        "repeatability_mean_w_cv_pct": 9.34,
+        "repeatability_max_w_sd_mm": 0.7792,
+        "repeatability_max_w_cv_pct": 19.89
+      }
+    }
+  },
+  "combined_10": {
+    "n_photos": 10,
+    "calibration_success_count": 10,
+    "calibration_success_rate_pct": 100.0,
+    "mean_width": {
+      "mae_mm": 0.7331,
+      "rmse_mm": 1.3487,
+      "mean_pct_error": 20.45
+    },
+    "max_width": {
+      "mae_mm": 0.214,
+      "rmse_mm": 0.4689,
+      "mean_pct_error": 5.99
+    },
+    "length": {
+      "mae_mm": 13.4401,
+      "rmse_mm": 24.0902,
+      "mean_pct_error": 28.0
+    },
+    "per_nominal_width": {
+      "0.48mm": {
+        "n_trials": 2,
+        "mean_w_avg_mm": 0.4624,
+        "mean_w_mae_mm": 0.0176,
+        "mean_w_rmse_mm": 0.0205,
+        "mean_w_pct_err": 3.68,
+        "max_w_avg_mm": 0.4849,
+        "max_w_mae_mm": 0.0116,
+        "max_w_rmse_mm": 0.0125,
+        "max_w_pct_err": 2.41,
+        "len_avg_mm": 46.3327,
+        "len_mae_mm": 1.6673,
+        "repeatability_mean_w_sd_mm": 0.0146,
+        "repeatability_mean_w_cv_pct": 3.17,
+        "repeatability_max_w_sd_mm": 0.0163,
+        "repeatability_max_w_cv_pct": 3.37
+      },
+      "0.96mm": {
+        "n_trials": 2,
+        "mean_w_avg_mm": 0.8719,
+        "mean_w_mae_mm": 0.0881,
+        "mean_w_rmse_mm": 0.0888,
+        "mean_w_pct_err": 9.18,
+        "max_w_avg_mm": 0.9351,
+        "max_w_mae_mm": 0.0248,
+        "max_w_rmse_mm": 0.0262,
+        "max_w_pct_err": 2.59,
+        "len_avg_mm": 46.5775,
+        "len_mae_mm": 1.4225,
+        "repeatability_mean_w_sd_mm": 0.0154,
+        "repeatability_mean_w_cv_pct": 1.77,
+        "repeatability_max_w_sd_mm": 0.012,
+        "repeatability_max_w_cv_pct": 1.28
+      },
+      "1.92mm": {
+        "n_trials": 2,
+        "mean_w_avg_mm": 1.52,
+        "mean_w_mae_mm": 0.3999,
+        "mean_w_rmse_mm": 0.4999,
+        "mean_w_pct_err": 20.83,
+        "max_w_avg_mm": 1.8662,
+        "max_w_mae_mm": 0.0766,
+        "max_w_rmse_mm": 0.0936,
+        "max_w_pct_err": 3.99,
+        "len_avg_mm": 56.3372,
+        "len_mae_mm": 9.7996,
+        "repeatability_mean_w_sd_mm": 0.4242,
+        "repeatability_mean_w_cv_pct": 27.91,
+        "repeatability_max_w_sd_mm": 0.1084,
+        "repeatability_max_w_cv_pct": 5.81
+      },
+      "2.88mm": {
+        "n_trials": 2,
+        "mean_w_avg_mm": 2.6829,
+        "mean_w_mae_mm": 0.1971,
+        "mean_w_rmse_mm": 0.2108,
+        "mean_w_pct_err": 6.85,
+        "max_w_avg_mm": 2.805,
+        "max_w_mae_mm": 0.075,
+        "max_w_rmse_mm": 0.0888,
+        "max_w_pct_err": 2.6,
+        "len_avg_mm": 45.7667,
+        "len_mae_mm": 2.2333,
+        "repeatability_mean_w_sd_mm": 0.1054,
+        "repeatability_mean_w_cv_pct": 3.93,
+        "repeatability_max_w_sd_mm": 0.0673,
+        "repeatability_max_w_cv_pct": 2.4
+      },
+      "4.80mm": {
+        "n_trials": 2,
+        "mean_w_avg_mm": 1.8373,
+        "mean_w_mae_mm": 2.9627,
+        "mean_w_rmse_mm": 2.9652,
+        "mean_w_pct_err": 61.72,
+        "max_w_avg_mm": 3.9179,
+        "max_w_mae_mm": 0.8821,
+        "max_w_rmse_mm": 1.04,
+        "max_w_pct_err": 18.38,
+        "len_avg_mm": 100.0779,
+        "len_mae_mm": 52.0779,
+        "repeatability_mean_w_sd_mm": 0.1715,
+        "repeatability_mean_w_cv_pct": 9.34,
+        "repeatability_max_w_sd_mm": 0.7792,
+        "repeatability_max_w_cv_pct": 19.89
+      }
+    }
+  }
+}

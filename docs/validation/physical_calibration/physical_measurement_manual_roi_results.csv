@@ -1,0 +1,11 @@
+specimen_id,image_file,trial,nominal_width_mm,nominal_length_mm,ruler_verified_marker_mm,ruler_verified_100mm_bar_mm,marker_id,calibration_quality,plane_rectified,mm_per_pixel,segmentation_profile,measured_max_width_mm,measured_mean_width_mm,measured_median_width_mm,measured_length_mm,observed_length_mm,width_abs_error_mm,width_pct_error,length_abs_error_mm,length_pct_error,component_count,roi_box,notes
+spec_0.5mm_t1,specimen_0.5mm_t1.jpeg,1,0.48,48.0,48.0,96.0,0,good,False,0.112982,multiscale_fusion,0.4964,0.452,0.4519,45.9108,45.9108,0.028,5.83,2.0892,4.35,1,"890,329,471,117",
+spec_0.5mm_t2,specimen_0.5mm_t2.jpeg,2,0.48,48.0,48.0,96.0,0,good,False,0.118324,multiscale_fusion,0.4733,0.4727,0.4733,46.7546,46.7546,0.0073,1.52,1.2454,2.59,1,"811,176,462,92",
+spec_1mm_t1,specimen_1mm_t1.jpeg,1,0.96,48.0,48.0,96.0,0,good,False,0.107383,multiscale_fusion,0.9436,0.861,0.8591,45.7863,45.7863,0.099,10.32,2.2137,4.61,1,"419,932,115,502",
+spec_1mm_t2,specimen_1mm_t2.jpg.jpeg,2,0.96,48.0,48.0,96.0,0,good,False,0.110398,multiscale_fusion,0.9267,0.8828,0.8832,47.3687,47.3687,0.0772,8.04,0.6313,1.32,1,"908,197,505,102",
+spec_2mm_t1,specimen_2mm_t1.jpeg,1,1.92,48.0,48.0,96.0,0,good,False,0.127826,multiscale_fusion,1.7896,1.2201,1.7896,66.1369,66.1369,0.6999,36.45,18.1369,37.79,1,"992,282,418,94",
+spec_2mm_t2,specimen_2mm_t2.jpg.jpeg,2,1.92,48.0,48.0,96.0,0,good,False,0.10794,multiscale_fusion,1.9429,1.82,1.8121,46.5376,46.5376,0.1,5.21,1.4624,3.05,1,"947,289,509,112",
+spec_3mm_t1,specimen_3mm_t1.jpg.jpeg,1,2.88,48.0,48.0,96.0,0,good,False,0.106055,multiscale_fusion,2.7574,2.7574,2.7574,45.0369,45.0369,0.1226,4.26,2.9631,6.17,1,"894,226,524,123",
+spec_3mm_t2,specimen_3mm_t2.jpg.jpeg,2,2.88,48.0,48.0,96.0,0,good,False,0.109714,multiscale_fusion,2.8526,2.6083,2.6331,46.4965,46.4965,0.2717,9.43,1.5035,3.13,1,"955,215,503,118",
+spec_5mm_t1,specimen_5mm_t1.jpg.jpeg,1,4.8,48.0,48.0,96.0,0,good,False,0.111723,multiscale_fusion,4.4689,1.9586,1.7876,103.6701,103.6701,2.8414,59.19,55.6701,115.98,1,"908,223,490,137",
+spec_5mm_t2,specimen_5mm_t2.jpg.jpeg,2,4.8,48.0,48.0,96.0,0,good,False,0.106631,multiscale_fusion,3.3669,1.716,1.7061,96.4857,96.4857,3.084,64.25,48.4857,101.01,1,"913,198,522,142",

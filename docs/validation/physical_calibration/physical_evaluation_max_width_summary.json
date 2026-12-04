@@ -1,0 +1,47 @@
+{
+  "n_measurements": 4,
+  "n_failed_rows": 0,
+  "failed_rows": [],
+  "width_metric_used": "measured_max_width_mm",
+  "overall": {
+    "width_mae_mm": 0.1771,
+    "width_rmse_mm": 0.2798,
+    "width_mean_pct_error": 17.66,
+    "length_mae_mm": 32.0175,
+    "length_rmse_mm": 40.2427,
+    "length_mean_pct_error": 66.7
+  },
+  "per_nominal_width": {
+    "0.48mm": {
+      "n_trials": 2,
+      "mean_measured_width_mm": 0.4626,
+      "width_mae_mm": 0.0174,
+      "width_rmse_mm": 0.0204,
+      "width_mean_pct_error": 3.62,
+      "repeatability_sd_mm": 0.0151,
+      "repeatability_cv_pct": 3.27,
+      "mean_measured_length_mm": 80.4724
+    },
+    "0.96mm": {
+      "n_trials": 1,
+      "mean_measured_width_mm": 1.5034,
+      "width_mae_mm": 0.5434,
+      "width_rmse_mm": 0.5434,
+      "width_mean_pct_error": 56.6,
+      "repeatability_sd_mm": 0.0,
+      "repeatability_cv_pct": 0.0,
+      "mean_measured_length_mm": 89.4587
+    },
+    "1.92mm": {
+      "n_trials": 1,
+      "mean_measured_width_mm": 1.7896,
+      "width_mae_mm": 0.1304,
+      "width_rmse_mm": 0.1304,
+      "width_mean_pct_error": 6.79,
+      "repeatability_sd_mm": 0.0,
+      "repeatability_cv_pct": 0.0,
+      "mean_measured_length_mm": 66.8819
+    }
+  },
+  "note": "Nominal printed dimensions are uncertified targets subject to printer toner/ink spread and paper scaling; physical verification against a mm ruler is required."
+}

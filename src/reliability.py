@@ -28,6 +28,9 @@ from typing import Any, Dict, List, Optional, Tuple
 
 import cv2
 import numpy as np
+from skimage.morphology import skeletonize
+
+from src.ml_gate import classify_input_ml
 
 RELIABILITY_STATES = (
     "crack_like_detected",
@@ -353,10 +356,53 @@ def assess_input_suitability(
             "uncertain_surface": True,
             "flags": flags,
             "diagnostics": diag,
+            "ml_classification": None,
             "reliability": _build_output("unsuitable_input", flags, diag),
         }
 
+    # 4. Offline MobileNetV3-Small 3-class input screening
+    ml_res = classify_input_ml(image_bgr)
+    ml_decision = ml_res.get("decision_class")
+
+    if not ml_res.get("available"):
+        flags.append("ml_classifier_unavailable")
+        return {
+            "is_suitable": True,
+            "uncertain_surface": True,
+            "flags": flags,
+            "diagnostics": diag,
+            "ml_classification": ml_res,
+            "reliability": None,
+        }
+
+    if ml_decision == "non_concrete_unsuitable":
+        if chroma_spread >= 4.0 or p90_sat >= 18.0:
+            flags.append("ml_non_concrete_unsuitable")
+            return {
+                "is_suitable": False,
+                "uncertain_surface": True,
+                "flags": flags,
+                "diagnostics": diag,
+                "ml_classification": ml_res,
+                "reliability": _build_output("unsuitable_input", flags, diag, ml_classification=ml_res),
+            }
+        flags.append("ml_non_concrete_monochrome_review")
+        return {
+            "is_suitable": True,
+            "uncertain_surface": True,
+            "flags": flags,
+            "diagnostics": diag,
+            "ml_classification": ml_res,
+            "reliability": None,
+        }
+
     uncertain_surface = False
+    if ml_decision == "uncertain":
+        uncertain_surface = True
+        flags.append("ml_uncertain_classification")
+    elif ml_decision == "uncracked_concrete":
+        flags.append("ml_uncracked_concrete")
+
     if (chroma_spread > 11.0 and block_lum_std > 35.0) or (mean_sat > 55.0 and block_chroma_std > 6.0):
         uncertain_surface = True
         flags.append("uncertain_surface_suitability")
@@ -366,6 +412,7 @@ def assess_input_suitability(
         "uncertain_surface": uncertain_surface,
         "flags": flags,
         "diagnostics": diag,
+        "ml_classification": ml_res,
         "reliability": None,
     }
 
@@ -405,6 +452,9 @@ def assess_detection_reliability(
 
     lap_var = float(cv2.Laplacian(small_gray, cv2.CV_32F).var())
     flags: List[str] = list(suitability.get("flags") or [])
+    ml_res: Optional[Dict[str, Any]] = suitability.get("ml_classification")
+    ml_decision = ml_res.get("decision_class") if isinstance(ml_res, dict) else None
+    ml_p_cracked = float((ml_res or {}).get("probabilities", {}).get("cracked_concrete", 0.0))
 
     mask_bin = (final_mask > 0).astype(np.uint8)
     crack_pixels = int(np.count_nonzero(mask_bin))
@@ -424,6 +474,7 @@ def assess_detection_reliability(
                 "component_count": comp_count,
                 "max_component_length_px": round(max_comp_len, 2),
             },
+            ml_classification=ml_res,
         )
 
     # Local dark contrast drop around detected mask
@@ -512,6 +563,12 @@ def assess_detection_reliability(
             regular_grid_pattern = True
             flags.append("regular_grid_pattern")
 
+    # Rotation-independent manufactured-joint / tile-grout screening
+    joint_info = _detect_manufactured_joint_pattern(mask_bin)
+    manufactured_joint_suspected = bool(joint_info["detected"]) and not regular_grid_pattern
+    if manufactured_joint_suspected:
+        flags.append("manufactured_joint_suspected")
+
     # Advisory chromatic / non-mineral surface cue (wood / warm fabric)
     hsv = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2HSV)
     lab = cv2.cvtColor(small_bgr, cv2.COLOR_BGR2LAB)
@@ -529,22 +586,36 @@ def assess_detection_reliability(
             bright_core_shadow_cue = True
             flags.append("bright_core_shadow_cue")
 
+    # Strong ML cracked support + coherent dominant crack overrides moderate_fragmentation alone
+    strong_ml_and_coherent_crack = (
+        ml_decision == "cracked_concrete"
+        and ml_p_cracked >= 0.85
+        and max_comp_len >= 80.0
+        and local_contrast_drop >= 25.0
+    )
+
     # Conservative decision rules (never reject hairline cracks by low coverage alone)
     if (
         regular_grid_pattern
         or (high_fragmentation and (local_contrast_drop < 22.0 or repetitive_linear_texture or non_mineral_surface_cue))
         or (repetitive_linear_texture and non_mineral_surface_cue)
         or (local_contrast_drop < 4.0 and top1_len_frac < 0.25)
+        or (ml_decision == "uncracked_concrete" and (high_fragmentation or repetitive_linear_texture or "low_local_contrast" in flags))
     ):
         state = "no_reliable_crack_detected"
     elif (
         suitability.get("uncertain_surface", False)
+        or (ml_res is not None and not ml_res.get("available", False))
         or "low_local_contrast" in flags
-        or moderate_fragmentation
+        or (moderate_fragmentation and not strong_ml_and_coherent_crack)
         or repetitive_linear_texture
         or non_mineral_surface_cue
         or bright_core_shadow_cue
+        or manufactured_joint_suspected
     ):
+        state = "uncertain_detection"
+    elif ml_decision == "uncracked_concrete":
+        flags.append("ml_disagreement_uncertain")
         state = "uncertain_detection"
     else:
         state = "crack_like_detected"
@@ -563,14 +634,90 @@ def assess_detection_reliability(
             "bbox_spread_ratio": round(bbox_spread, 3),
             "local_contrast_drop": round(local_contrast_drop, 2),
             "mean_saturation": round(mean_sat, 2),
+            "joint_width_cv": joint_info["width_cv"],
+            "joint_straight_coverage": joint_info["straight_coverage"],
+            "joint_ortho_junctions": joint_info["ortho_junctions"],
         },
+        ml_classification=ml_res,
     )
+
+
+def _point_to_segment_distance(
+    px: float, py: float, x1: float, y1: float, x2: float, y2: float
+) -> float:
+    dx, dy = x2 - x1, y2 - y1
+    denom = max(dx * dx + dy * dy, 1e-6)
+    t = max(0.0, min(1.0, ((px - x1) * dx + (py - y1) * dy) / denom))
+    return float(np.hypot(px - (x1 + t * dx), py - (y1 + t * dy)))
+
+
+def _detect_manufactured_joint_pattern(mask_bin: np.ndarray) -> Dict[str, Any]:
+    """Detect rotation-independent manufactured joints via straightness, width CV, and orthogonal junctions."""
+    h, w = mask_bin.shape[:2]
+    min_dim = min(h, w)
+    if int(np.count_nonzero(mask_bin)) == 0 or min_dim < 32:
+        return {"detected": False, "width_cv": 0.0, "straight_coverage": 0.0, "ortho_junctions": 0}
+
+    skel = skeletonize(mask_bin > 0).astype(np.uint8) * 255
+    skel_pts = int(np.count_nonzero(skel))
+    if skel_pts < 40:
+        return {"detected": False, "width_cv": 0.0, "straight_coverage": 0.0, "ortho_junctions": 0}
+
+    dist = cv2.distanceTransform(mask_bin, cv2.DIST_L2, 5)
+    widths = dist[skel > 0] * 2.0
+    w_mean = float(np.mean(widths)) if len(widths) else 0.0
+    w_std = float(np.std(widths)) if len(widths) else 0.0
+    w_cv = w_std / max(w_mean, 1e-6)
+
+    min_len = max(25, int(round(min_dim * 0.042)))
+    max_gap = max(12, int(round(min_dim * 0.025)))
+    lines = cv2.HoughLinesP(skel, 1, np.pi / 180.0, threshold=20, minLineLength=min_len, maxLineGap=max_gap)
+    segs: List[Tuple[float, float, float, float, float]] = []
+    if lines is not None:
+        for row in lines[:, 0, :]:
+            x1, y1, x2, y2 = map(float, row)
+            ang = float(np.degrees(np.arctan2(y2 - y1, x2 - x1)) % 180.0)
+            segs.append((x1, y1, x2, y2, ang))
+
+    line_canvas = np.zeros_like(skel)
+    for x1, y1, x2, y2, _ in segs:
+        cv2.line(line_canvas, (int(round(x1)), int(round(y1))), (int(round(x2)), int(round(y2))), 255, 7)
+    straight_cov = float(np.count_nonzero((skel > 0) & (line_canvas > 0))) / float(skel_pts)
+
+    junc_tol = max(20.0, min_dim * 0.03)
+    ortho_junc = 0
+    for i in range(len(segs)):
+        x1a, y1a, x2a, y2a, a1 = segs[i]
+        for j in range(i + 1, len(segs)):
+            x1b, y1b, x2b, y2b, a2 = segs[j]
+            diff = abs(a1 - a2)
+            diff = min(diff, 180.0 - diff)
+            if 60.0 <= diff <= 120.0:
+                den = (x1a - x2a) * (y1b - y2b) - (y1a - y2a) * (x1b - x2b)
+                if abs(den) < 1e-6:
+                    continue
+                px = ((x1a * y2a - y1a * x2a) * (x1b - x2b) - (x1a - x2a) * (x1b * y2b - y1b * x2b)) / den
+                py = ((x1a * y2a - y1a * x2a) * (y1b - y2b) - (y1a - y2a) * (x1b * y2b - y1b * x2b)) / den
+                if (
+                    _point_to_segment_distance(px, py, x1a, y1a, x2a, y2a) <= junc_tol
+                    and _point_to_segment_distance(px, py, x1b, y1b, x2b, y2b) <= junc_tol
+                ):
+                    ortho_junc += 1
+
+    detected = ortho_junc >= 1 and straight_cov >= 0.45 and w_cv <= 0.38
+    return {
+        "detected": detected,
+        "width_cv": round(w_cv, 3),
+        "straight_coverage": round(straight_cov, 3),
+        "ortho_junctions": ortho_junc,
+    }
 
 
 def _build_output(
     state: str,
     flags: List[str],
     diagnostics: Dict[str, Any],
+    ml_classification: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     msg = _MESSAGES[state]
     suppress = state in ("uncertain_detection", "no_reliable_crack_detected", "unsuitable_input")
@@ -585,4 +732,5 @@ def _build_output(
         "measurements_suppressed_in_primary_view": suppress,
         "flags": flags,
         "diagnostics": diagnostics,
+        "ml_classification": ml_classification,
     }

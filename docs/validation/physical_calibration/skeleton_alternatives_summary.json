@@ -1,0 +1,166 @@
+{
+  "specimens": [
+    {
+      "specimen": "specimen_0.5mm_t1.jpeg",
+      "nom_w_mm": 0.48,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 45.911,
+      "geodesic_len_mm": 45.911,
+      "hole_fill_len_mm": 45.911,
+      "exist_mean_w_mm": 0.452,
+      "hole_fill_mean_w_mm": 0.452,
+      "hole_fill_max_w_mm": 0.4964
+    },
+    {
+      "specimen": "specimen_0.5mm_t2.jpeg",
+      "nom_w_mm": 0.48,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 46.755,
+      "geodesic_len_mm": 46.755,
+      "hole_fill_len_mm": 46.755,
+      "exist_mean_w_mm": 0.4727,
+      "hole_fill_mean_w_mm": 0.4727,
+      "hole_fill_max_w_mm": 0.4733
+    },
+    {
+      "specimen": "specimen_1mm_t1.jpeg",
+      "nom_w_mm": 0.96,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 45.786,
+      "geodesic_len_mm": 45.786,
+      "hole_fill_len_mm": 45.786,
+      "exist_mean_w_mm": 0.861,
+      "hole_fill_mean_w_mm": 0.861,
+      "hole_fill_max_w_mm": 0.9436
+    },
+    {
+      "specimen": "specimen_1mm_t2.jpg.jpeg",
+      "nom_w_mm": 0.96,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 47.369,
+      "geodesic_len_mm": 47.369,
+      "hole_fill_len_mm": 47.369,
+      "exist_mean_w_mm": 0.8828,
+      "hole_fill_mean_w_mm": 0.8828,
+      "hole_fill_max_w_mm": 0.9267
+    },
+    {
+      "specimen": "specimen_2mm_t1.jpeg",
+      "nom_w_mm": 1.92,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 66.137,
+      "geodesic_len_mm": 48.994,
+      "hole_fill_len_mm": 48.879,
+      "exist_mean_w_mm": 1.2201,
+      "hole_fill_mean_w_mm": 1.7551,
+      "hole_fill_max_w_mm": 1.7896
+    },
+    {
+      "specimen": "specimen_2mm_t2.jpg.jpeg",
+      "nom_w_mm": 1.92,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 46.538,
+      "geodesic_len_mm": 46.538,
+      "hole_fill_len_mm": 46.538,
+      "exist_mean_w_mm": 1.82,
+      "hole_fill_mean_w_mm": 1.82,
+      "hole_fill_max_w_mm": 1.9429
+    },
+    {
+      "specimen": "specimen_3mm_t1.jpg.jpeg",
+      "nom_w_mm": 2.88,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 45.037,
+      "geodesic_len_mm": 45.037,
+      "hole_fill_len_mm": 45.037,
+      "exist_mean_w_mm": 2.7574,
+      "hole_fill_mean_w_mm": 2.7574,
+      "hole_fill_max_w_mm": 2.7574
+    },
+    {
+      "specimen": "specimen_3mm_t2.jpg.jpeg",
+      "nom_w_mm": 2.88,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 46.496,
+      "geodesic_len_mm": 46.496,
+      "hole_fill_len_mm": 46.496,
+      "exist_mean_w_mm": 2.6083,
+      "hole_fill_mean_w_mm": 2.6083,
+      "hole_fill_max_w_mm": 2.8526
+    },
+    {
+      "specimen": "specimen_5mm_t1.jpg.jpeg",
+      "nom_w_mm": 4.8,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 103.67,
+      "geodesic_len_mm": 49.242,
+      "hole_fill_len_mm": 51.488,
+      "exist_mean_w_mm": 1.9586,
+      "hole_fill_mean_w_mm": 4.3338,
+      "hole_fill_max_w_mm": 4.6924
+    },
+    {
+      "specimen": "specimen_5mm_t2.jpg.jpeg",
+      "nom_w_mm": 4.8,
+      "nom_l_mm": 48.0,
+      "exist_len_mm": 96.486,
+      "geodesic_len_mm": 47.107,
+      "hole_fill_len_mm": 48.508,
+      "exist_mean_w_mm": 1.716,
+      "hole_fill_mean_w_mm": 4.4029,
+      "hole_fill_max_w_mm": 4.6918
+    }
+  ],
+  "fixtures": [
+    {
+      "fixture": "syn_straight_200px",
+      "true_len_px": 200.0,
+      "exist_len_px": 201.41,
+      "geodesic_len_px": 201.41,
+      "hole_fill_len_px": 201.41
+    },
+    {
+      "fixture": "syn_curved_arc",
+      "true_len_px": 233.14,
+      "exist_len_px": 233.72,
+      "geodesic_len_px": 233.72,
+      "hole_fill_len_px": 233.72
+    },
+    {
+      "fixture": "syn_parallel_360px",
+      "true_len_px": 360.0,
+      "exist_len_px": 362.83,
+      "geodesic_len_px": 362.83,
+      "hole_fill_len_px": 362.83
+    },
+    {
+      "fixture": "syn_branching_300px",
+      "true_len_px": 300.0,
+      "exist_len_px": 305.66,
+      "geodesic_len_px": 202.24,
+      "hole_fill_len_px": 305.66
+    }
+  ],
+  "aggregate_mae_rmse": {
+    "existing_length": [
+      13.4401,
+      24.0902
+    ],
+    "geodesic_length": [
+      1.5237,
+      1.665
+    ],
+    "hole_fill_length": [
+      1.6983,
+      1.9388
+    ],
+    "existing_mean_width": [
+      0.7331,
+      1.3487
+    ],
+    "hole_fill_mean_width": [
+      0.1734,
+      0.2275
+    ]
+  }
+}

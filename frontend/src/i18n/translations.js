@@ -218,6 +218,9 @@ export const TRANSLATIONS = {
     lbl_seg_skipped: 'Segmentation skipped (unsuitable input)',
     rej_reason_lbl: 'Reason',
     btn_retake_upload: 'Retake / Upload Another Image',
+    ml_gate_lbl: 'Offline Input Classifier (MobileNetV3-Small)',
+    ml_score_lbl: 'Calibrated Score',
+    ml_time_lbl: 'Classifier Time',
 
     err_invalid_file: 'Please select a valid image file (JPEG, PNG, WebP, or BMP).',
     err_file_size: 'File exceeds the 20 MB size limit.',
@@ -462,6 +465,9 @@ export const TRANSLATIONS = {
     lbl_seg_skipped: 'सेगमेंटेशन रोका गया (अनुपयुक्त छवि)',
     rej_reason_lbl: 'कारण',
     btn_retake_upload: 'दोबारा लें / दूसरी फोटो अपलोड करें',
+    ml_gate_lbl: 'ऑफलाइन इनपुट क्लासिफायर (MobileNetV3-Small)',
+    ml_score_lbl: 'कैलिब्रेटेड स्कोर',
+    ml_time_lbl: 'क्लासिफायर समय',
   },
 };
 
@@ -622,8 +628,15 @@ export function translateReliabilityFlags(lang, flags) {
     moderate_fragmentation: 'Moderately fragmented detections',
     repetitive_linear_texture: 'Repetitive parallel surface texture (e.g., wood/fabric)',
     regular_grid_pattern: 'Regular grid / joint pattern detected',
+    manufactured_joint_suspected: 'Straight orthogonal joint / tile-grout geometry suspected',
     non_mineral_surface_cue: 'Warm / non-mineral surface coloration',
     bright_core_shadow_cue: 'Parallel shadows flanking a bright strip/cable',
+    ml_non_concrete_unsuitable: 'Offline classifier identified non-concrete / unrelated scene',
+    ml_non_concrete_monochrome_review: 'Monochrome input flagged for conservative review',
+    ml_uncertain_classification: 'Offline classifier confidence/margin below threshold',
+    ml_uncracked_concrete: 'Offline classifier indicated uncracked concrete surface',
+    ml_disagreement_uncertain: 'Classifier and segmentation disagreed; marked uncertain',
+    ml_classifier_unavailable: 'Offline ML classifier unavailable; manual review required',
   };
   const mapHi = {
     prominent_face_detected: 'फ़्रेम में मानव चेहरा पाया गया',
@@ -636,8 +649,15 @@ export function translateReliabilityFlags(lang, flags) {
     moderate_fragmentation: 'मध्यम बिखराव वाले हिस्से',
     repetitive_linear_texture: 'दोहराव वाली समानांतर सतह बनावट (जैसे लकड़ी/कपड़ा)',
     regular_grid_pattern: 'नियमित ग्रिड / टाइल जोड़ पैटर्न',
+    manufactured_joint_suspected: 'सीधा समकोण जोड़ / टाइल-ग्राउट ज्यामिति संदिग्ध',
     non_mineral_surface_cue: 'गर्म / गैर-कंक्रीट सतह रंग',
     bright_core_shadow_cue: 'चमकदार पट्टी/केबल के किनारे की समानांतर छाया',
+    ml_non_concrete_unsuitable: 'ऑफलाइन क्लासिफायर ने गैर-कंक्रीट / असंबद्ध दृश्य पहचाना',
+    ml_non_concrete_monochrome_review: 'मोनोक्रोम छवि रूढ़िवादी समीक्षा के लिए चिह्नित',
+    ml_uncertain_classification: 'ऑफलाइन क्लासिफायर स्कोर सीमा से कम है',
+    ml_uncracked_concrete: 'ऑफलाइन क्लासिफायर ने बिना दरार वाली कंक्रीट सतह बताई',
+    ml_disagreement_uncertain: 'क्लासिफायर और सेगमेंटेशन में असहमति; अनिश्चित चिह्नित',
+    ml_classifier_unavailable: 'ऑफलाइन ML क्लासिफायर उपलब्ध नहीं है; मैनुअल समीक्षा आवश्यक',
   };
   const m = lang === 'hi' ? mapHi : mapEn;
   return flags.map((f) => m[f] || f).join('; ');

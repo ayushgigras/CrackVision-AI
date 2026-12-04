@@ -108,6 +108,22 @@ export default function EngineerResults({
           <p className="muted-note" style={{ marginTop: '4px' }}>
             {lang === 'hi' ? reliability.safety_notice_hi : reliability.safety_notice_en}
           </p>
+          {reliability.ml_classification && (
+            <p className="muted-note" style={{ marginTop: '6px' }}>
+              <strong>{t(lang, 'ml_gate_lbl')}:</strong>{' '}
+              {reliability.ml_classification.available ? (
+                <>
+                  {reliability.ml_classification.decision_class}
+                  {' | '}
+                  {t(lang, 'ml_score_lbl')}: {fmt(reliability.ml_classification.calibrated_score, 4)}
+                  {' | '}
+                  {t(lang, 'ml_time_lbl')}: {fmt(reliability.ml_classification.inference_ms, 1)} ms
+                </>
+              ) : (
+                reliability.ml_classification.error || 'Unavailable'
+              )}
+            </p>
+          )}
           {measurementsSuppressed && (
             <div className="notice-inline warn" style={{ marginTop: '8px' }}>
               {t(lang, 'rel_eng_diag_title')}
