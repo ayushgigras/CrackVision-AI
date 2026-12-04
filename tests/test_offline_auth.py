@@ -265,12 +265,22 @@ class TestAuthAndMigration(unittest.TestCase):
         self.assertEqual(full.status_code, 200)
         self.assertLess(len(lean.content), len(full.content))
 
-        # Binary visual endpoint returns PNG for owner
+        # Binary visual endpoint returns PNG for owner (full) and WebP preview when variant=preview
         vis_ok = client_a.get(f"/api/history/{aid}/visual/overlay")
         self.assertEqual(vis_ok.status_code, 200)
         self.assertEqual(vis_ok.headers["content-type"], "image/png")
         self.assertTrue(vis_ok.content.startswith(b"\x89PNG\r\n\x1a\n"))
         self.assertIn("private", vis_ok.headers.get("cache-control", ""))
+
+        vis_prev = client_a.get(f"/api/history/{aid}/visual/overlay?variant=preview")
+        self.assertEqual(vis_prev.status_code, 200)
+        self.assertIn(vis_prev.headers["content-type"], ("image/webp", "image/jpeg", "image/png"))
+        self.assertLessEqual(len(vis_prev.content), len(vis_ok.content))
+
+        # Binary crack_mask stays lossless PNG even when variant=preview
+        mask_prev = client_a.get(f"/api/history/{aid}/visual/crack_mask?variant=preview")
+        self.assertEqual(mask_prev.status_code, 200)
+        self.assertEqual(mask_prev.headers["content-type"], "image/png")
 
         # Invalid visual key -> 400
         self.assertEqual(client_a.get(f"/api/history/{aid}/visual/bad_key").status_code, 400)

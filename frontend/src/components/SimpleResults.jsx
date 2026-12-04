@@ -110,9 +110,6 @@ export default function SimpleResults({
     );
   }
 
-  const activeImageSrc =
-    imageTab === 'original' ? result?.visuals?.original : result?.visuals?.overlay;
-
   return (
     <div className="results-wrapper">
       {/* 1. Detection Status Banner */}
@@ -158,10 +155,18 @@ export default function SimpleResults({
         </div>
 
         <div className="viewer-canvas">
-          {activeImageSrc && (
+          {result?.visuals?.overlay && (
             <img
-              src={activeImageSrc}
-              alt={imageTab === 'overlay' ? t(lang, 'tab_highlighted') : t(lang, 'tab_original')}
+              src={result.visuals.overlay}
+              alt={t(lang, 'tab_highlighted')}
+              className="viewer-canvas-img"
+              style={{ display: imageTab === 'overlay' ? 'block' : 'none' }}
+            />
+          )}
+          {(imageTab === 'original') && result?.visuals?.original && (
+            <img
+              src={result.visuals.original}
+              alt={t(lang, 'tab_original')}
               className="viewer-canvas-img"
             />
           )}

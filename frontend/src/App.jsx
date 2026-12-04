@@ -512,10 +512,11 @@ export default function App() {
       }
 
       const data = await response.json();
-      if (API_BASE && data?.visuals) {
+      if (data?.visuals) {
         for (const [k, v] of Object.entries(data.visuals)) {
           if (typeof v === 'string' && v.startsWith('/api/')) {
-            data.visuals[k] = `${API_BASE}${v}`;
+            const baseUrl = API_BASE ? `${API_BASE}${v}` : v;
+            data.visuals[k] = baseUrl.includes('?') ? baseUrl : `${baseUrl}?variant=preview`;
           }
         }
       }
@@ -524,7 +525,9 @@ export default function App() {
       setActiveVisualTab('overlay');
       setZoomLevel(1.0);
       setPanPosition({ x: 0, y: 0 });
-      fetchHistory();
+      setTimeout(() => {
+        fetchHistory();
+      }, 80);
     } catch (err) {
       if (err?.name === 'AbortError' && !timedOut) {
         return;
@@ -580,10 +583,11 @@ export default function App() {
       const res = await fetch(url, { credentials: 'include', signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
-      if (API_BASE && data?.visuals) {
+      if (data?.visuals) {
         for (const [k, v] of Object.entries(data.visuals)) {
           if (typeof v === 'string' && v.startsWith('/api/')) {
-            data.visuals[k] = `${API_BASE}${v}`;
+            const baseUrl = API_BASE ? `${API_BASE}${v}` : v;
+            data.visuals[k] = baseUrl.includes('?') ? baseUrl : `${baseUrl}?variant=preview`;
           }
         }
       }
@@ -722,7 +726,8 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(src, { credentials: 'include' });
+      const fullSrc = src.replace('?variant=preview', '?variant=full');
+      const res = await fetch(fullSrc, { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const blob = await res.blob();
       const blobUrl = URL.createObjectURL(blob);

@@ -29,7 +29,9 @@ import os
 import platform
 import socket
 import sys
+import threading
 import uuid
+from collections import OrderedDict
 from datetime import datetime, timezone
 from typing import Annotated, Any, Dict, Optional
 
@@ -144,6 +146,34 @@ _ALLOWED_VISUAL_KEYS = frozenset((
     "orientation_map",
     "rectified_marker",
 ))
+
+
+_PREVIEW_CACHE: OrderedDict[tuple[str, str, str], tuple[bytes, str]] = OrderedDict()
+_PREVIEW_CACHE_MAX_ITEMS = 64
+_PREVIEW_CACHE_LOCK = threading.Lock()
+
+
+def _encode_preview_bytes(raw_bytes: bytes, max_edge: int = 960) -> tuple[bytes, str]:
+    """Transcode lossless PNG bytes to a lightweight WebP (or JPEG) preview."""
+    arr = np.frombuffer(raw_bytes, dtype=np.uint8)
+    img = cv2.imdecode(arr, cv2.IMREAD_UNCHANGED)
+    if img is None:
+        return raw_bytes, "image/png"
+    h, w = img.shape[:2]
+    if max(h, w) > max_edge:
+        scale = float(max_edge) / float(max(h, w))
+        img = cv2.resize(
+            img,
+            (max(1, int(round(w * scale))), max(1, int(round(h * scale)))),
+            interpolation=cv2.INTER_AREA,
+        )
+    ok, buf = cv2.imencode(".webp", img, [int(cv2.IMWRITE_WEBP_QUALITY), 80])
+    if ok:
+        return buf.tobytes(), "image/webp"
+    ok, buf = cv2.imencode(".jpg", img, [int(cv2.IMWRITE_JPEG_QUALITY), 84])
+    if ok:
+        return buf.tobytes(), "image/jpeg"
+    return raw_bytes, "image/png"
 
 
 def _strip_visuals_to_urls(payload: Dict[str, Any], analysis_id: str) -> Dict[str, Any]:
@@ -917,6 +947,7 @@ async def get_history_visual(
     visual_key: str,
     session: Dict[str, Any] = Depends(_require_auth),
     x_client_id: Annotated[Optional[str], Header()] = None,
+    variant: str = Query(default="full", pattern="^(full|preview)$", description="'full' for original lossless download, 'preview' for fast WebP/JPEG"),
 ) -> Response:
     """Serve a single stored visualization as binary image bytes for the authenticated owner."""
     if visual_key not in _ALLOWED_VISUAL_KEYS:
@@ -924,6 +955,19 @@ async def get_history_visual(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail={"error": "invalid_visual_key", "message": f"Unsupported visual key '{visual_key}'."},
         )
+    use_preview = variant == "preview" and visual_key != "crack_mask"
+    cache_key = (str(session["user_id"]), analysis_id, visual_key)
+    if use_preview:
+        with _PREVIEW_CACHE_LOCK:
+            cached = _PREVIEW_CACHE.get(cache_key)
+            if cached is not None:
+                _PREVIEW_CACHE.move_to_end(cache_key)
+                return Response(
+                    content=cached[0],
+                    media_type=cached[1],
+                    headers={"Cache-Control": "private, max-age=3600"},
+                )
+
     validated_client_id = _validate_client_id(x_client_id)
     try:
         record = get_analysis(
@@ -951,6 +995,14 @@ async def get_history_visual(
     header, b64_payload = str(data_url).split(",", 1)
     media_type = "image/jpeg" if "jpeg" in header or "jpg" in header else "image/png"
     raw_bytes = base64.b64decode(b64_payload)
+    if use_preview:
+        raw_bytes, media_type = await run_in_threadpool(_encode_preview_bytes, raw_bytes)
+        with _PREVIEW_CACHE_LOCK:
+            _PREVIEW_CACHE[cache_key] = (raw_bytes, media_type)
+            _PREVIEW_CACHE.move_to_end(cache_key)
+            while len(_PREVIEW_CACHE) > _PREVIEW_CACHE_MAX_ITEMS:
+                _PREVIEW_CACHE.popitem(last=False)
+
     return Response(
         content=raw_bytes,
         media_type=media_type,

@@ -38,6 +38,12 @@ export default function EngineerResults({
   onReset,
 }) {
   const [showReferences, setShowReferences] = useState(false);
+  const [visitedByAnalysis, setVisitedByAnalysis] = useState({});
+  const aidKey = result?.analysis_id || 'cur';
+  const visitedTabs = React.useMemo(() => {
+    const base = visitedByAnalysis[aidKey] || ['overlay'];
+    return activeVisualTab && !base.includes(activeVisualTab) ? [...base, activeVisualTab] : base;
+  }, [visitedByAnalysis, aidKey, activeVisualTab]);
 
   const summary = result?.summary || {};
   const calibration = summary.calibration || {};
@@ -280,7 +286,13 @@ export default function EngineerResults({
                 role="tab"
                 aria-selected={activeVisualTab === tab.id}
                 className={`tab-btn ${activeVisualTab === tab.id ? 'active' : ''}`}
-                onClick={() => onTabChange(tab.id)}
+                onClick={() => {
+                  setVisitedByAnalysis((prev) => {
+                    const cur = prev[aidKey] || ['overlay'];
+                    return cur.includes(tab.id) ? prev : { ...prev, [aidKey]: [...cur, tab.id] };
+                  });
+                  onTabChange(tab.id);
+                }}
               >
                 {tab.label}
               </button>
@@ -329,16 +341,28 @@ export default function EngineerResults({
             onTouchEnd={onTouchEnd}
           >
             {result?.visuals?.[activeVisualTab] ? (
-              <img
-                src={result.visuals[activeVisualTab]}
-                alt={activeTabLabel}
-                className="viewer-canvas-img"
-                style={{
-                  transform: `scale(${zoomLevel}) translate(${panPosition.x / zoomLevel}px, ${panPosition.y / zoomLevel}px)`,
-                  transition: isDragging ? 'none' : 'transform 0.15s ease-out',
-                }}
-                draggable={false}
-              />
+              visitedTabs
+                .filter((tabId) => Boolean(result?.visuals?.[tabId]))
+                .map((tabId) => {
+                  const isActive = tabId === activeVisualTab;
+                  const tabMeta = visualTabs.find((vt) => vt.id === tabId);
+                  return (
+                    <img
+                      key={`${result?.analysis_id || 'cur'}_${tabId}`}
+                      src={result.visuals[tabId]}
+                      alt={tabMeta?.label || activeTabLabel}
+                      className="viewer-canvas-img"
+                      style={{
+                        display: isActive ? 'block' : 'none',
+                        transform: isActive
+                          ? `scale(${zoomLevel}) translate(${panPosition.x / zoomLevel}px, ${panPosition.y / zoomLevel}px)`
+                          : undefined,
+                        transition: isDragging ? 'none' : 'transform 0.15s ease-out',
+                      }}
+                      draggable={false}
+                    />
+                  );
+                })
             ) : (
               <div className="history-empty-state">{t(lang, 'lbl_not_recorded')}</div>
             )}
