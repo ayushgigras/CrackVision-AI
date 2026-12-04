@@ -100,6 +100,7 @@ export default function App() {
   const streamRef = useRef(null);
   const isMountedRef = useRef(true);
   const webcamRequestIdRef = useRef(0);
+  const historyAbortRef = useRef(null);
 
   // ---------------------------------------------------------------------------
   // Backend Health & History
@@ -464,6 +465,7 @@ export default function App() {
     } else if (calibrationMode === 'scale') {
       formData.append('mm_per_pixel', parseFloat(mmPerPixel).toString());
     }
+    formData.append('include_visuals', 'false');
 
     if (analyzeAbortRef.current) {
       analyzeAbortRef.current.abort('superseded');
@@ -510,6 +512,13 @@ export default function App() {
       }
 
       const data = await response.json();
+      if (API_BASE && data?.visuals) {
+        for (const [k, v] of Object.entries(data.visuals)) {
+          if (typeof v === 'string' && v.startsWith('/api/')) {
+            data.visuals[k] = `${API_BASE}${v}`;
+          }
+        }
+      }
       setResult(data);
       setStage('results');
       setActiveVisualTab('overlay');
@@ -559,12 +568,25 @@ export default function App() {
   };
 
   const loadHistoricalAnalysis = async (analysisId) => {
+    if (historyAbortRef.current) {
+      historyAbortRef.current.abort('superseded');
+    }
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
     try {
       stopWebcam();
-      const url = API_BASE ? `${API_BASE}/api/history/${analysisId}` : `/api/history/${analysisId}`;
-      const res = await fetch(url, { credentials: 'include' });
+      const base = API_BASE ? `${API_BASE}/api/history/${analysisId}` : `/api/history/${analysisId}`;
+      const url = `${base}?include_visuals=false`;
+      const res = await fetch(url, { credentials: 'include', signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (API_BASE && data?.visuals) {
+        for (const [k, v] of Object.entries(data.visuals)) {
+          if (typeof v === 'string' && v.startsWith('/api/')) {
+            data.visuals[k] = `${API_BASE}${v}`;
+          }
+        }
+      }
       setResult(data);
       setStage('results');
       setShowHistoryDrawer(false);
@@ -572,6 +594,7 @@ export default function App() {
       setZoomLevel(1.0);
       setPanPosition({ x: 0, y: 0 });
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setErrorMsg(`${t(lang, 'err_analysis_failed')} (${err.message})`);
     }
   };
@@ -685,14 +708,34 @@ export default function App() {
     }
   };
 
-  const downloadActiveImage = () => {
-    if (!result?.visuals?.[activeVisualTab]) return;
-    const link = document.createElement('a');
-    link.href = result.visuals[activeVisualTab];
-    link.download = `${result.image_name || 'crack'}_${activeVisualTab}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const downloadActiveImage = async () => {
+    const src = result?.visuals?.[activeVisualTab];
+    if (!src) return;
+    const filename = `${result.image_name || 'crack'}_${activeVisualTab}.png`;
+    if (src.startsWith('data:')) {
+      const link = document.createElement('a');
+      link.href = src;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+    try {
+      const res = await fetch(src, { credentials: 'include' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      setErrorMsg(`PNG: ${err.message}`);
+    }
   };
 
   // Viewer Zoom/Pan Handlers

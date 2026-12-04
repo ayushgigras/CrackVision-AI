@@ -22,6 +22,7 @@ Sample cURL request
 
 from __future__ import annotations
 
+import base64
 import io
 import logging
 import os
@@ -44,6 +45,7 @@ if _project_root not in sys.path:
 from fastapi import Body, Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 
 from src import __version__
@@ -131,6 +133,30 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=1024)
+
+_ALLOWED_VISUAL_KEYS = frozenset((
+    "original",
+    "crack_mask",
+    "overlay",
+    "width_heatmap",
+    "length_map",
+    "orientation_map",
+    "rectified_marker",
+))
+
+
+def _strip_visuals_to_urls(payload: Dict[str, Any], analysis_id: str) -> Dict[str, Any]:
+    """Replace inline Base64 data URLs with authenticated binary visual URLs."""
+    vis = payload.get("visuals")
+    if not isinstance(vis, dict):
+        return payload
+    out = dict(payload)
+    out["visuals"] = {
+        k: (f"/api/history/{analysis_id}/visual/{k}" if v else None)
+        for k, v in vis.items()
+    }
+    return out
 
 # ---------------------------------------------------------------------------
 # Validation constants
@@ -640,6 +666,10 @@ async def analyze(
         str,
         Form(description=f"Environmental exposure condition. One of: {', '.join(_SUPPORTED_EXPOSURES)}"),
     ] = "humid_outdoor",
+    include_visuals: Annotated[
+        bool,
+        Form(description="Include inline Base64 PNG visualizations in JSON (set false for lazy binary URLs)"),
+    ] = True,
 ) -> JSONResponse:
     """Upload a concrete-surface image and receive crack measurements.
 
@@ -745,14 +775,19 @@ async def analyze(
         result["segmentation_profile"] = segmentation_profile
 
     owner_user_id = session["user_id"] if session is not None else None
+    saved_ok = False
     try:
         save_analysis(
             result,
             client_id=validated_client_id or (owner_user_id or "default"),
             user_id=owner_user_id,
         )
+        saved_ok = True
     except Exception as exc:
         logger.warning("Could not persist analysis %s to SQLite: %s", analysis_id, exc)
+
+    if not include_visuals and saved_ok:
+        result = _strip_visuals_to_urls(result, analysis_id)
 
     return JSONResponse(content=result)
 
@@ -840,6 +875,7 @@ async def get_history_item(
     analysis_id: str,
     session: Dict[str, Any] = Depends(_require_auth),
     x_client_id: Annotated[Optional[str], Header()] = None,
+    include_visuals: bool = Query(default=True, description="Include inline Base64 visuals (false returns lazy binary URLs)"),
 ) -> dict:
     """Retrieve full analysis result owned by the authenticated user."""
     validated_client_id = _validate_client_id(x_client_id)
@@ -866,7 +902,60 @@ async def get_history_item(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={"error": "not_found", "message": f"Analysis '{analysis_id}' not found."},
         )
+    if not include_visuals:
+        return _strip_visuals_to_urls(record, analysis_id)
     return record
+
+
+@app.get(
+    "/api/history/{analysis_id}/visual/{visual_key}",
+    summary="Get single binary visualization image for an owned analysis",
+    tags=["History"],
+)
+async def get_history_visual(
+    analysis_id: str,
+    visual_key: str,
+    session: Dict[str, Any] = Depends(_require_auth),
+    x_client_id: Annotated[Optional[str], Header()] = None,
+) -> Response:
+    """Serve a single stored visualization as binary image bytes for the authenticated owner."""
+    if visual_key not in _ALLOWED_VISUAL_KEYS:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_visual_key", "message": f"Unsupported visual key '{visual_key}'."},
+        )
+    validated_client_id = _validate_client_id(x_client_id)
+    try:
+        record = get_analysis(
+            analysis_id,
+            client_id=validated_client_id,
+            user_id=session["user_id"],
+        )
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail={"error": "invalid_id", "message": str(exc)},
+        ) from exc
+
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": "not_found", "message": f"Analysis '{analysis_id}' not found."},
+        )
+    data_url = (record.get("visuals") or {}).get(visual_key)
+    if not data_url or "," not in str(data_url):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"error": "visual_not_found", "message": f"Visual '{visual_key}' unavailable."},
+        )
+    header, b64_payload = str(data_url).split(",", 1)
+    media_type = "image/jpeg" if "jpeg" in header or "jpg" in header else "image/png"
+    raw_bytes = base64.b64decode(b64_payload)
+    return Response(
+        content=raw_bytes,
+        media_type=media_type,
+        headers={"Cache-Control": "private, max-age=3600"},
+    )
 
 
 @app.delete(

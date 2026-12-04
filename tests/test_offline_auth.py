@@ -231,3 +231,52 @@ class TestAuthAndMigration(unittest.TestCase):
         conn.commit()
         conn.close()
         self.assertEqual(client.get("/api/auth/me").status_code, 401)
+
+    def test_lazy_visuals_and_binary_endpoint_isolation(self):
+        import cv2
+        import numpy as np
+
+        img = np.full((240, 240, 3), 180, dtype=np.uint8)
+        cv2.line(img, (20, 120), (220, 120), (35, 35, 35), 4)
+        ok, buf = cv2.imencode(".png", img)
+        self.assertTrue(ok)
+
+        client_a = TestClient(app)
+        reg_a = client_a.post("/api/auth/register", json={"username": "vis_owner", "password": "ValidPassword1!"})
+        self.assertEqual(reg_a.status_code, 201)
+        csrf_a = reg_a.json()["csrf_token"]
+
+        res = client_a.post(
+            "/api/analyze",
+            files={"file": ("crack.png", buf.tobytes(), "image/png")},
+            data={"segmentation_profile": "auto", "include_visuals": "false"},
+            headers={"X-CSRF-Token": csrf_a},
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        aid = body["analysis_id"]
+        self.assertTrue(body["visuals"]["overlay"].endswith(f"/api/history/{aid}/visual/overlay"))
+        self.assertLess(len(res.content), 25_000)
+
+        # History with include_visuals=false vs include_visuals=true
+        lean = client_a.get(f"/api/history/{aid}?include_visuals=false")
+        full = client_a.get(f"/api/history/{aid}?include_visuals=true")
+        self.assertEqual(lean.status_code, 200)
+        self.assertEqual(full.status_code, 200)
+        self.assertLess(len(lean.content), len(full.content))
+
+        # Binary visual endpoint returns PNG for owner
+        vis_ok = client_a.get(f"/api/history/{aid}/visual/overlay")
+        self.assertEqual(vis_ok.status_code, 200)
+        self.assertEqual(vis_ok.headers["content-type"], "image/png")
+        self.assertTrue(vis_ok.content.startswith(b"\x89PNG\r\n\x1a\n"))
+        self.assertIn("private", vis_ok.headers.get("cache-control", ""))
+
+        # Invalid visual key -> 400
+        self.assertEqual(client_a.get(f"/api/history/{aid}/visual/bad_key").status_code, 400)
+
+        # Different user -> 404; unauthenticated -> 401
+        client_b = TestClient(app)
+        client_b.post("/api/auth/register", json={"username": "vis_other", "password": "ValidPassword1!"})
+        self.assertEqual(client_b.get(f"/api/history/{aid}/visual/overlay").status_code, 404)
+        self.assertEqual(TestClient(app).get(f"/api/history/{aid}/visual/overlay").status_code, 401)
