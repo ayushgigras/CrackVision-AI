@@ -40,7 +40,7 @@ if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
 from src.preprocessing import run_preprocessing_pipeline
-from src.segmentation import SEGMENTATION_PROFILES, run_segmentation_pipeline
+from src.segmentation import SEGMENTATION_PROFILES, create_crack_overlay, run_segmentation_pipeline
 from src.measurement import (
     create_length_visualization_image,
     create_orientation_visualization_image,
@@ -563,12 +563,48 @@ def analyze_image_array(
         calibration_scale = aruco_result["mm_per_pixel"]
     aruco_ms = (time.perf_counter() - t_aruco_start) * 1000.0
 
+    # Build conservative ArUco marker polygon + perspective-warp border exclusion mask
+    exclusion_mask: Optional[np.ndarray] = None
+    analysis_bgr = working_bgr
+    if raw_aruco is not None and raw_aruco.get("is_calibrated"):
+        wh, ww = working_bgr.shape[:2]
+        excl = np.zeros((wh, ww), dtype=np.uint8)
+        active_corners = None
+        if aruco_result.get("plane_rectified") and isinstance(plane_rect, dict):
+            active_corners = plane_rect.get("rectified_marker_corners")
+            valid_warp = plane_rect.get("valid_mask")
+            if valid_warp is not None and valid_warp.shape[:2] == (wh, ww):
+                excl[valid_warp == 0] = 255
+        elif raw_aruco.get("marker_corners") is not None:
+            active_corners = raw_aruco["marker_corners"]
+
+        marker_poly_mask = np.zeros((wh, ww), dtype=np.uint8)
+        if active_corners is not None:
+            pts = np.asarray(active_corners, dtype=np.float32).reshape(4, 2)
+            center = pts.mean(axis=0, keepdims=True)
+            # Conservative 8% outward margin covers marker border + edge halo without clipping nearby cracks
+            expanded = np.round(center + (pts - center) * 1.16).astype(np.int32)
+            cv2.fillConvexPoly(marker_poly_mask, expanded, 255)
+            excl[marker_poly_mask > 0] = 255
+
+        if np.any(excl > 0):
+            exclusion_mask = excl
+            analysis_bgr = working_bgr.copy()
+            ring = cv2.dilate(marker_poly_mask, np.ones((21, 21), np.uint8), iterations=1) & (excl == 0)
+            if np.any(ring > 0):
+                fill_bgr = tuple(int(round(v)) for v in np.median(working_bgr[ring > 0], axis=0))
+            elif np.any(excl == 0):
+                fill_bgr = tuple(int(round(v)) for v in np.median(working_bgr[excl == 0], axis=0))
+            else:
+                fill_bgr = (210, 210, 210)
+            analysis_bgr[excl > 0] = fill_bgr
+
     # Step 1 sub-steps (in-memory) + Pre-Segmentation Input Suitability Gate
     t_prep_start = time.perf_counter()
-    gray = to_grayscale(working_bgr)
+    gray = to_grayscale(analysis_bgr)
 
     t_suit_start = time.perf_counter()
-    suitability = assess_input_suitability(working_bgr, gray)
+    suitability = assess_input_suitability(analysis_bgr, gray)
     suitability_ms = (time.perf_counter() - t_suit_start) * 1000.0
 
     if not suitability.get("is_suitable", True):
@@ -755,6 +791,12 @@ def analyze_image_array(
                 f" Bounded fallback triggered from {active_profile} to {fallback_profile}."
             )
             active_profile = fallback_profile
+    if exclusion_mask is not None and seg_results.get("final_mask") is not None:
+        seg_results["final_mask"][exclusion_mask > 0] = 0
+        seg_results["overlay"] = create_crack_overlay(working_bgr, seg_results["final_mask"])
+        cp = int(np.count_nonzero(seg_results["final_mask"] > 0))
+        seg_results["crack_pixels"] = cp
+        seg_results["crack_percent"] = (cp / float(max(1, seg_results["final_mask"].size))) * 100.0
     segmentation_ms = (time.perf_counter() - t_seg_start) * 1000.0
 
     # Steps 3, 4A, 4B: Width, Length, Orientation
@@ -766,6 +808,7 @@ def analyze_image_array(
         gap_closing_iters=config.gap_closing_iters,
         enable_gap_closing=(config.gap_closing_ksize > 1),
         save_steps=config.save_to_disk,
+        exclusion_mask=exclusion_mask,
     )
     measurement_ms = (time.perf_counter() - t_meas_start) * 1000.0
 
@@ -936,7 +979,7 @@ def analyze_image_array(
     # ------------------------------------------------------------------
     t_rel_start = time.perf_counter()
     reliability_out = assess_detection_reliability(
-        working_bgr,
+        analysis_bgr,
         gray,
         seg_results["final_mask"],
         raw_components,
