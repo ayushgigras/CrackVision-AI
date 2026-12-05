@@ -7,6 +7,7 @@ import ProcessingScreen from './components/ProcessingScreen';
 import SimpleResults from './components/SimpleResults';
 import EngineerResults from './components/EngineerResults';
 import InspectionHistory from './components/InspectionHistory';
+import AuthScreen from './components/AuthScreen';
 
 // Get API base URL from Vite environment or default to proxy/relative path
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
@@ -21,16 +22,6 @@ export default function App() {
     const saved = localStorage.getItem('crackgauge_ui_mode');
     return saved === 'engineer' ? 'engineer' : 'simple';
   });
-
-  const handleChangeLang = useCallback((nextLang) => {
-    setLang(nextLang);
-    localStorage.setItem('crackgauge_lang', nextLang);
-  }, []);
-
-  const handleChangeMode = useCallback((nextMode) => {
-    setUiMode(nextMode);
-    localStorage.setItem('crackgauge_ui_mode', nextMode);
-  }, []);
 
   // Navigation / Workflow State: 'home' | 'preview' | 'analyzing' | 'results'
   const [stage, setStage] = useState('home');
@@ -51,12 +42,30 @@ export default function App() {
   const [errorMsg, setErrorMsg] = useState(null);
   const analyzeAbortRef = useRef(null);
 
-  // Calibration & Configuration Options (default profile preserved as 'baseline')
+  // Offline Authentication & Session State
+  const [authUser, setAuthUser] = useState(null);
+  const [csrfToken, setCsrfToken] = useState('');
+  const [authLoading, setAuthLoading] = useState(true);
+
+  // Calibration & Configuration Options (Auto is default for Simple and Engineer modes)
   const [calibrationMode, setCalibrationMode] = useState('none'); // 'none' | 'aruco' | 'scale'
   const [markerSizeMm, setMarkerSizeMm] = useState('50.0');
   const [mmPerPixel, setMmPerPixel] = useState('0.15');
-  const [segmentationProfile, setSegmentationProfile] = useState('baseline');
+  const [segmentationProfile, setSegmentationProfile] = useState('auto');
   const [exposureSelection, setExposureSelection] = useState('unknown');
+
+  const handleChangeLang = useCallback((nextLang) => {
+    setLang(nextLang);
+    localStorage.setItem('crackgauge_lang', nextLang);
+  }, []);
+
+  const handleChangeMode = useCallback((nextMode) => {
+    setUiMode(nextMode);
+    localStorage.setItem('crackgauge_ui_mode', nextMode);
+    if (nextMode === 'simple') {
+      setSegmentationProfile('auto');
+    }
+  }, []);
 
   // Backend Health & Connectivity
   const [backendStatus, setBackendStatus] = useState('checking'); // 'online' | 'offline' | 'checking'
@@ -91,6 +100,7 @@ export default function App() {
   const streamRef = useRef(null);
   const isMountedRef = useRef(true);
   const webcamRequestIdRef = useRef(0);
+  const historyAbortRef = useRef(null);
 
   // ---------------------------------------------------------------------------
   // Backend Health & History
@@ -116,12 +126,20 @@ export default function App() {
 
   const fetchHistory = useCallback(() => {
     const url = API_BASE ? `${API_BASE}/api/history` : '/api/history';
-    return fetch(url)
+    return fetch(url, { credentials: 'include' })
       .then((res) => {
+        if (res.status === 401) {
+          setAuthUser(null);
+          setCsrfToken('');
+          setHistoryItems([]);
+          setHistoryCount(0);
+          return null;
+        }
         if (res.ok) return res.json();
         throw new Error('Failed to load history');
       })
       .then((data) => {
+        if (!data) return;
         setHistoryItems(data.analyses || []);
         setHistoryCount(data.total || 0);
       })
@@ -133,10 +151,75 @@ export default function App() {
       });
   }, []);
 
+  const checkSession = useCallback(() => {
+    const url = API_BASE ? `${API_BASE}/api/auth/me` : '/api/auth/me';
+    fetch(url, { credentials: 'include' })
+      .then((res) => {
+        if (!res.ok) return null;
+        return res.json();
+      })
+      .then((data) => {
+        if (data?.authenticated && data?.user) {
+          setAuthUser(data.user);
+          setCsrfToken(data.csrf_token || '');
+          fetchHistory();
+        } else {
+          setAuthUser(null);
+          setCsrfToken('');
+        }
+      })
+      .catch(() => {
+        setAuthUser(null);
+      })
+      .finally(() => {
+        setAuthLoading(false);
+      });
+  }, [fetchHistory]);
+
+  const handleAuthSuccess = useCallback((data) => {
+    setAuthUser(data?.user || null);
+    setCsrfToken(data?.csrf_token || '');
+    setResult(null);
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setErrorMsg(null);
+    setHistoryItems([]);
+    setHistoryCount(0);
+    setShowHistoryDrawer(false);
+    setStage('home');
+    if (data?.user?.role === 'engineer') {
+      handleChangeMode('engineer');
+    }
+    fetchHistory();
+  }, [fetchHistory, handleChangeMode]);
+
+  const handleLogout = useCallback(async () => {
+    try {
+      const url = API_BASE ? `${API_BASE}/api/auth/logout` : '/api/auth/logout';
+      await fetch(url, {
+        method: 'POST',
+        credentials: 'include',
+        headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+      });
+    } catch {
+      // Clear local state regardless of network hiccup
+    }
+    setAuthUser(null);
+    setCsrfToken('');
+    setResult(null);
+    setSelectedFile(null);
+    setPreviewUrl(null);
+    setErrorMsg(null);
+    setHistoryItems([]);
+    setHistoryCount(0);
+    setShowHistoryDrawer(false);
+    setStage('home');
+  }, [csrfToken]);
+
   useEffect(() => {
     checkHealth();
-    fetchHistory();
-  }, [checkHealth, fetchHistory]);
+    checkSession();
+  }, [checkHealth, checkSession]);
 
   // ---------------------------------------------------------------------------
   // Webcam Lifecycle & Object URL Cleanup
@@ -349,7 +432,7 @@ export default function App() {
   // ---------------------------------------------------------------------------
   // Analysis Execution (POST /api/analyze)
   // ---------------------------------------------------------------------------
-  const runAnalysis = async () => {
+  const runAnalysis = async (allowMlOverride = false) => {
     if (!selectedFile) return;
 
     if (calibrationMode === 'aruco') {
@@ -370,16 +453,21 @@ export default function App() {
     setErrorMsg(null);
 
     const backendExposure = exposureSelection || 'unknown';
+    const effectiveProfile = uiMode === 'simple' ? 'auto' : segmentationProfile;
 
     const formData = new FormData();
     formData.append('file', selectedFile, selectedFile.name);
-    formData.append('segmentation_profile', segmentationProfile);
+    formData.append('segmentation_profile', effectiveProfile);
     formData.append('exposure_condition', backendExposure);
 
     if (calibrationMode === 'aruco') {
       formData.append('marker_size_mm', parseFloat(markerSizeMm).toString());
     } else if (calibrationMode === 'scale') {
       formData.append('mm_per_pixel', parseFloat(mmPerPixel).toString());
+    }
+    formData.append('include_visuals', 'false');
+    if (allowMlOverride === true && uiMode === 'engineer') {
+      formData.append('allow_ml_override', 'true');
     }
 
     if (analyzeAbortRef.current) {
@@ -395,9 +483,12 @@ export default function App() {
 
     try {
       const targetUrl = API_BASE ? `${API_BASE}/api/analyze` : '/api/analyze';
+      const analyzeHeaders = { 'X-Client-Id': clientId };
+      if (csrfToken) analyzeHeaders['X-CSRF-Token'] = csrfToken;
       const response = await fetch(targetUrl, {
         method: 'POST',
-        headers: { 'X-Client-Id': clientId },
+        credentials: 'include',
+        headers: analyzeHeaders,
         body: formData,
         signal: controller.signal,
       });
@@ -424,12 +515,22 @@ export default function App() {
       }
 
       const data = await response.json();
+      if (data?.visuals) {
+        for (const [k, v] of Object.entries(data.visuals)) {
+          if (typeof v === 'string' && v.startsWith('/api/')) {
+            const baseUrl = API_BASE ? `${API_BASE}${v}` : v;
+            data.visuals[k] = baseUrl.includes('?') ? baseUrl : `${baseUrl}?variant=preview`;
+          }
+        }
+      }
       setResult(data);
       setStage('results');
       setActiveVisualTab('overlay');
       setZoomLevel(1.0);
       setPanPosition({ x: 0, y: 0 });
-      fetchHistory();
+      setTimeout(() => {
+        fetchHistory();
+      }, 80);
     } catch (err) {
       if (err?.name === 'AbortError' && !timedOut) {
         return;
@@ -473,12 +574,26 @@ export default function App() {
   };
 
   const loadHistoricalAnalysis = async (analysisId) => {
+    if (historyAbortRef.current) {
+      historyAbortRef.current.abort('superseded');
+    }
+    const controller = new AbortController();
+    historyAbortRef.current = controller;
     try {
       stopWebcam();
-      const url = API_BASE ? `${API_BASE}/api/history/${analysisId}` : `/api/history/${analysisId}`;
-      const res = await fetch(url);
+      const base = API_BASE ? `${API_BASE}/api/history/${analysisId}` : `/api/history/${analysisId}`;
+      const url = `${base}?include_visuals=false`;
+      const res = await fetch(url, { credentials: 'include', signal: controller.signal });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
+      if (data?.visuals) {
+        for (const [k, v] of Object.entries(data.visuals)) {
+          if (typeof v === 'string' && v.startsWith('/api/')) {
+            const baseUrl = API_BASE ? `${API_BASE}${v}` : v;
+            data.visuals[k] = baseUrl.includes('?') ? baseUrl : `${baseUrl}?variant=preview`;
+          }
+        }
+      }
       setResult(data);
       setStage('results');
       setShowHistoryDrawer(false);
@@ -486,6 +601,7 @@ export default function App() {
       setZoomLevel(1.0);
       setPanPosition({ x: 0, y: 0 });
     } catch (err) {
+      if (err?.name === 'AbortError') return;
       setErrorMsg(`${t(lang, 'err_analysis_failed')} (${err.message})`);
     }
   };
@@ -495,7 +611,11 @@ export default function App() {
     if (!window.confirm(t(lang, 'hist_confirm_delete'))) return;
     try {
       const url = API_BASE ? `${API_BASE}/api/history/${analysisId}` : `/api/history/${analysisId}`;
-      const res = await fetch(url, { method: 'DELETE' });
+      const res = await fetch(url, {
+        method: 'DELETE',
+        credentials: 'include',
+        headers: csrfToken ? { 'X-CSRF-Token': csrfToken } : {},
+      });
       if (res.ok) {
         fetchHistory();
         if (result?.analysis_id === analysisId) handleReset();
@@ -516,7 +636,7 @@ export default function App() {
         const url = API_BASE
           ? `${API_BASE}/api/history/${targetResult.analysis_id}/pdf?report_mode=${uiMode}`
           : `/api/history/${targetResult.analysis_id}/pdf?report_mode=${uiMode}`;
-        res = await fetch(url);
+        res = await fetch(url, { credentials: 'include' });
       }
       if (!res || !res.ok) {
         const postUrl = API_BASE
@@ -524,6 +644,7 @@ export default function App() {
           : `/api/report/pdf?report_mode=${uiMode}`;
         res = await fetch(postUrl, {
           method: 'POST',
+          credentials: 'include',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(targetResult),
         });
@@ -554,7 +675,7 @@ export default function App() {
         const url = API_BASE
           ? `${API_BASE}/api/history/${targetResult.analysis_id}/csv`
           : `/api/history/${targetResult.analysis_id}/csv`;
-        const res = await fetch(url);
+        const res = await fetch(url, { credentials: 'include' });
         if (res.ok) csvText = await res.text();
       }
       if (!csvText) throw new Error('CSV unavailable');
@@ -577,7 +698,7 @@ export default function App() {
   const exportAllHistory = async () => {
     try {
       const url = API_BASE ? `${API_BASE}/api/history/export/csv` : '/api/history/export/csv';
-      const res = await fetch(url);
+      const res = await fetch(url, { credentials: 'include' });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const csvText = await res.text();
       const blob = new Blob([csvText], { type: 'text/csv;charset=utf-8;' });
@@ -594,14 +715,35 @@ export default function App() {
     }
   };
 
-  const downloadActiveImage = () => {
-    if (!result?.visuals?.[activeVisualTab]) return;
-    const link = document.createElement('a');
-    link.href = result.visuals[activeVisualTab];
-    link.download = `${result.image_name || 'crack'}_${activeVisualTab}.png`;
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+  const downloadActiveImage = async () => {
+    const src = result?.visuals?.[activeVisualTab];
+    if (!src) return;
+    const filename = `${result.image_name || 'crack'}_${activeVisualTab}.png`;
+    if (src.startsWith('data:')) {
+      const link = document.createElement('a');
+      link.href = src;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      return;
+    }
+    try {
+      const fullSrc = src.replace('?variant=preview', '?variant=full');
+      const res = await fetch(fullSrc, { credentials: 'include' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const blob = await res.blob();
+      const blobUrl = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = blobUrl;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      URL.revokeObjectURL(blobUrl);
+    } catch (err) {
+      setErrorMsg(`PNG: ${err.message}`);
+    }
   };
 
   // Viewer Zoom/Pan Handlers
@@ -621,6 +763,17 @@ export default function App() {
     setZoomLevel(1.0);
     setPanPosition({ x: 0, y: 0 });
   };
+
+  if (!authLoading && !authUser) {
+    return (
+      <AuthScreen
+        lang={lang}
+        onChangeLang={handleChangeLang}
+        apiBase={API_BASE}
+        onAuthSuccess={handleAuthSuccess}
+      />
+    );
+  }
 
   return (
     <div className={`app-container ${uiMode === 'engineer' ? 'mode-engineer' : 'mode-simple'}`}>
@@ -655,6 +808,8 @@ export default function App() {
         }}
         onCheckHealth={checkHealth}
         onGoHome={handleReset}
+        authUser={authUser}
+        onLogout={handleLogout}
       />
 
       <main className="main-content">
@@ -770,6 +925,7 @@ export default function App() {
               isExportingCsv={isExportingCsv}
               onDownloadPdf={downloadPdfReport}
               onDownloadCsv={downloadCsvMeasurements}
+              onDiagnosticOverride={selectedFile ? () => runAnalysis(true) : null}
               onReset={handleReset}
             />
           )

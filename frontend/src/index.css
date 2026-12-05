@@ -1187,3 +1187,113 @@ html, body {
   border-color: var(--accent-rose);
   color: var(--accent-rose-light);
 }
+
+/* ---------------------------------------------------------------------------
+   Offline Authentication & Reliability Screening UI
+   --------------------------------------------------------------------------- */
+.auth-shell {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: var(--bg-app);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 24px;
+}
+
+.auth-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.auth-title {
+  margin: 0 0 6px 0;
+  font-size: 1.35rem;
+  color: var(--text-primary);
+}
+
+.auth-subtitle {
+  margin: 0 0 16px 0;
+  font-size: 0.88rem;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.auth-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-submit-btn {
+  width: 100%;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.user-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 0.8rem;
+  color: #f8fafc;
+}
+
+.user-pill-name {
+  font-weight: 600;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btn-logout {
+  background: rgba(217, 119, 6, 0.22);
+  color: #fef3c7;
+  border: 1px solid rgba(217, 119, 6, 0.45);
+  border-radius: 999px;
+  padding: 3px 9px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-logout:hover {
+  background: rgba(217, 119, 6, 0.38);
+}
+
+.reliability-card {
+  border-left: 4px solid var(--accent-amber);
+}
+
+.reliability-card.state-crack_like_detected {
+  border-left-color: #16a34a;
+}
+
+.reliability-card.state-uncertain_detection {
+  border-left-color: #d97706;
+}
+
+.reliability-card.state-no_reliable_crack_detected,
+.reliability-card.state-unsuitable_input {
+  border-left-color: #dc2626;
+}

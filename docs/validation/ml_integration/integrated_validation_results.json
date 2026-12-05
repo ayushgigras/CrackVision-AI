@@ -1,0 +1,482 @@
+{
+  "sdnet2018_19": [
+    {
+      "id": "00001.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9996,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 39.78,
+      "total_ms": 5427.5,
+      "iou": 0.4163,
+      "dice": 0.5879
+    },
+    {
+      "id": "00002.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9999,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 6.44,
+      "total_ms": 134.71
+    },
+    {
+      "id": "00003.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 1.0,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 9.12,
+      "total_ms": 128.64
+    },
+    {
+      "id": "00004.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9999,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 9.27,
+      "total_ms": 124.49
+    },
+    {
+      "id": "00005.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9991,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 8.74,
+      "total_ms": 153.38
+    },
+    {
+      "id": "00006.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9978,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 6.08,
+      "total_ms": 113.21
+    },
+    {
+      "id": "00007.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9998,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 5.83,
+      "total_ms": 113.7
+    },
+    {
+      "id": "00015.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9935,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 9.7,
+      "total_ms": 134.14
+    },
+    {
+      "id": "00016.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9993,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 10.66,
+      "total_ms": 122.79
+    },
+    {
+      "id": "00019.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9923,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 6.62,
+      "total_ms": 114.5
+    },
+    {
+      "id": "00021.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 1.0,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 8.9,
+      "total_ms": 133.56
+    },
+    {
+      "id": "00024.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 1.0,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 9.79,
+      "total_ms": 124.81
+    },
+    {
+      "id": "00030.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9997,
+      "selected_profile": "multiscale_fusion",
+      "ml_ms": 8.79,
+      "total_ms": 137.77
+    },
+    {
+      "id": "00034.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9966,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 8.99,
+      "total_ms": 121.56
+    },
+    {
+      "id": "00048.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9999,
+      "selected_profile": "multiscale_fusion",
+      "ml_ms": 5.6,
+      "total_ms": 166.8
+    },
+    {
+      "id": "00055.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.8039,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 8.71,
+      "total_ms": 213.22
+    },
+    {
+      "id": "00056.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.8924,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 6.84,
+      "total_ms": 146.52
+    },
+    {
+      "id": "00058.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.9685,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 7.05,
+      "total_ms": 146.69
+    },
+    {
+      "id": "00062.jpg",
+      "state": "crack_like_detected",
+      "ml_class": "cracked_concrete",
+      "ml_score": 0.906,
+      "selected_profile": "hysteresis_recovery",
+      "ml_ms": 13.22,
+      "total_ms": 188.9
+    }
+  ],
+  "debug_jpeg": {
+    "state": "crack_like_detected",
+    "flags": [
+      "moderate_fragmentation"
+    ],
+    "ml_class": "cracked_concrete",
+    "ml_score": 0.9994,
+    "selected_profile": "multiscale_fusion",
+    "max_width_px": 50.36279296875,
+    "total_length_px": 18282.526092319986,
+    "ml_ms": 16.19,
+    "total_ms": 3272.04
+  },
+  "synthetic_fixtures": [
+    {
+      "id": "pos_hairline_2px",
+      "state": "uncertain_detection",
+      "flags": [
+        "ml_non_concrete_monochrome_review"
+      ],
+      "ml_class": "non_concrete_unsuitable",
+      "crack_pixels": 961,
+      "max_width_px": 4.393799781799316,
+      "ml_ms": 10.29,
+      "total_ms": 311.11
+    },
+    {
+      "id": "pos_wide_16px",
+      "state": "uncertain_detection",
+      "flags": [
+        "ml_non_concrete_monochrome_review"
+      ],
+      "ml_class": "non_concrete_unsuitable",
+      "crack_pixels": 4957,
+      "max_width_px": 18.0,
+      "ml_ms": 9.07,
+      "total_ms": 450.72
+    },
+    {
+      "id": "neg_wood_cable",
+      "state": "unsuitable_input",
+      "flags": [
+        "ml_non_concrete_unsuitable"
+      ],
+      "ml_class": "non_concrete_unsuitable",
+      "crack_pixels": 0,
+      "max_width_px": 0.0,
+      "ml_ms": 9.03,
+      "total_ms": 29.86
+    },
+    {
+      "id": "neg_tile_grid",
+      "state": "no_reliable_crack_detected",
+      "flags": [
+        "ml_uncertain_classification",
+        "regular_grid_pattern"
+      ],
+      "ml_class": "uncertain",
+      "crack_pixels": 12924,
+      "max_width_px": 7.19379997253418,
+      "ml_ms": 10.35,
+      "total_ms": 372.74
+    },
+    {
+      "id": "neg_fabric_weave",
+      "state": "no_reliable_crack_detected",
+      "flags": [
+        "ml_uncracked_concrete",
+        "no_coherent_crack_component"
+      ],
+      "ml_class": "uncracked_concrete",
+      "crack_pixels": 0,
+      "max_width_px": 0.0,
+      "ml_ms": 6.97,
+      "total_ms": 401.62
+    },
+    {
+      "id": "neg_blank_wall",
+      "state": "unsuitable_input",
+      "flags": [
+        "unsuitable_image_quality"
+      ],
+      "ml_class": null,
+      "crack_pixels": 0,
+      "max_width_px": 0.0,
+      "ml_ms": 0.0,
+      "total_ms": 2.76
+    },
+    {
+      "id": "neg_uncracked_rough_concrete",
+      "state": "no_reliable_crack_detected",
+      "flags": [
+        "ml_uncracked_concrete",
+        "repetitive_linear_texture",
+        "manufactured_joint_suspected"
+      ],
+      "ml_class": "uncracked_concrete",
+      "crack_pixels": 18191,
+      "max_width_px": 5.599999904632568,
+      "ml_ms": 9.11,
+      "total_ms": 370.64
+    },
+    {
+      "id": "neg_heterogeneous_room",
+      "state": "unsuitable_input",
+      "flags": [
+        "heterogeneous_non_concrete_scene"
+      ],
+      "ml_class": null,
+      "crack_pixels": 0,
+      "max_width_px": 0.0,
+      "ml_ms": 0.0,
+      "total_ms": 10.82
+    }
+  ],
+  "heldout_300_integrated": {
+    "n": 300,
+    "labels_order": [
+      "cracked_concrete",
+      "uncracked_concrete",
+      "non_concrete_unsuitable",
+      "uncertain"
+    ],
+    "confusion_matrix_3x4": [
+      [
+        90,
+        1,
+        0,
+        9
+      ],
+      [
+        0,
+        54,
+        1,
+        45
+      ],
+      [
+        0,
+        0,
+        98,
+        2
+      ],
+      [
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    "strict_accuracy_abstentions_wrong": 0.8067,
+    "abstention_rate": 0.1867,
+    "accepted_coverage": 0.8133,
+    "accepted_accuracy": 0.9918,
+    "per_class_on_accepted": {
+      "cracked_concrete": {
+        "precision": 1.0,
+        "recall": 0.989,
+        "f1": 0.9945
+      },
+      "uncracked_concrete": {
+        "precision": 0.9818,
+        "recall": 0.9818,
+        "f1": 0.9818
+      },
+      "non_concrete_unsuitable": {
+        "precision": 0.9899,
+        "recall": 1.0,
+        "f1": 0.9949
+      }
+    },
+    "mean_ml_ms": 11.2,
+    "mean_total_ms": 345.83,
+    "non_exact_examples_sample": [
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0058_negative0_1835_y1664_x1664.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "ml_uncertain_classification"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0029_negative0_9464_y1280_x2176.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "non_mineral_surface_cue"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0037_close30_7815_y1024_x1152.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "moderate_fragmentation",
+          "repetitive_linear_texture"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0029_negative0_9464_y0_x896.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncracked_concrete",
+        "flags": [
+          "repetitive_linear_texture",
+          "manufactured_joint_suspected",
+          "non_mineral_surface_cue"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0037_close-30_1041_y768_x896.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "moderate_fragmentation",
+          "repetitive_linear_texture"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0037_close0_9965_y1024_x1152.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "moderate_fragmentation",
+          "repetitive_linear_texture"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0063_close0_8145_y1664_x1280.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "repetitive_linear_texture"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0037_close-30_1041_y256_x512.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "repetitive_linear_texture"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0029_negative0_9464_y0_x1024.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "non_mineral_surface_cue"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/CW/CR0029_negative0_9464_y1152_x2176.jpg",
+        "gt": "cracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "non_mineral_surface_cue"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/UW/CR0023_close0_1047_y512_x1280.jpg",
+        "gt": "uncracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "ml_uncracked_concrete",
+          "ml_disagreement_uncertain"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/UW/CR0023_close-30_4300_y512_x2688.jpg",
+        "gt": "uncracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "ml_uncracked_concrete",
+          "ml_disagreement_uncertain"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/UW/CR0037_close30_7815_y1408_x2560.jpg",
+        "gt": "uncracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "ml_uncracked_concrete",
+          "ml_disagreement_uncertain"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/UW/CR0029_close-30_1464_y1280_x1920.jpg",
+        "gt": "uncracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "ml_uncracked_concrete",
+          "ml_disagreement_uncertain"
+        ]
+      },
+      {
+        "file": "ml_datasets/hu_cp_w/W/UW/CR0090_close30_2315_y256_x1792.jpg",
+        "gt": "uncracked_concrete",
+        "pred": "uncertain",
+        "flags": [
+          "ml_uncracked_concrete",
+          "ml_disagreement_uncertain"
+        ]
+      }
+    ]
+  }
+}

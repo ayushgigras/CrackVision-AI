@@ -40,7 +40,7 @@ if _project_root not in sys.path:
     sys.path.insert(0, _project_root)
 
 from src.preprocessing import run_preprocessing_pipeline
-from src.segmentation import SEGMENTATION_PROFILES, run_segmentation_pipeline
+from src.segmentation import SEGMENTATION_PROFILES, create_crack_overlay, run_segmentation_pipeline
 from src.measurement import (
     create_length_visualization_image,
     create_orientation_visualization_image,
@@ -64,12 +64,15 @@ from src.consequences import (
     SUPPORTED_EXPOSURES,
     evaluate_crack_consequences,
 )
+from src.auto_profile import select_initial_profile, should_trigger_fallback
+from src.reliability import assess_detection_reliability, assess_input_suitability
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 
 _SUPPORTED_PROFILES = tuple(SEGMENTATION_PROFILES)
+_SUPPORTED_PROFILE_INPUTS = ("auto",) + _SUPPORTED_PROFILES
 _SUPPORTED_BIN_METHODS = ("otsu", "cutoff")
 _SUPPORTED_FUSION_MODES = ("frangi_primary", "intersection", "union")
 _SUPPORTED_EXPOSURES = tuple(SUPPORTED_EXPOSURES) + ("unknown",)
@@ -138,6 +141,7 @@ class PipelineConfig:
     """
 
     segmentation_profile: Literal[
+        "auto",
         "baseline",
         "adaptive_recovery",
         "guided_recovery",
@@ -160,14 +164,15 @@ class PipelineConfig:
     ] = "humid_outdoor"
     user_observations: Optional[Union[dict, list, str]] = None
     max_processing_edge: Optional[int] = _DEFAULT_MAX_PROCESSING_EDGE
+    allow_ml_override: bool = False
     save_to_disk: bool = False
     output_dir: Optional[str] = None
 
     def validate(self) -> None:
         """Raise ``ValueError`` for contradictory or out-of-range settings."""
-        if self.segmentation_profile not in _SUPPORTED_PROFILES:
+        if self.segmentation_profile not in _SUPPORTED_PROFILE_INPUTS:
             raise ValueError(
-                f"segmentation_profile must be one of {_SUPPORTED_PROFILES}; "
+                f"segmentation_profile must be one of {_SUPPORTED_PROFILE_INPUTS}; "
                 f"got {self.segmentation_profile!r}"
             )
         if self.bin_method not in _SUPPORTED_BIN_METHODS:
@@ -559,33 +564,198 @@ def analyze_image_array(
         calibration_scale = aruco_result["mm_per_pixel"]
     aruco_ms = (time.perf_counter() - t_aruco_start) * 1000.0
 
-    # Step 1 sub-steps (in-memory)
-    t_prep_start = time.perf_counter()
-    gray = to_grayscale(working_bgr)
-    if config.segmentation_profile == "multiscale_fusion" and not config.save_to_disk:
-        # multiscale_fusion operates directly on grayscale with its own bilateral +
-        # mild CLAHE + macro-background pipeline; skip unused adaptive steps.
-        blurred = gray
-        enhanced = gray
-        binary = np.zeros_like(gray, dtype=np.uint8)
-        crack_mask_prep = binary
-    else:
-        blurred = reduce_noise(gray, ksize=9)
-        enhanced = enhance_contrast(blurred, clip_limit=3.0)
-        binary = adaptive_threshold(enhanced, block_size=21, C=5)
-        crack_mask_prep = morphological_cleanup(binary)
-    preprocessing_ms = (time.perf_counter() - t_prep_start) * 1000.0
+    # Build conservative ArUco marker polygon + perspective-warp border exclusion mask
+    exclusion_mask: Optional[np.ndarray] = None
+    analysis_bgr = working_bgr
+    if raw_aruco is not None and raw_aruco.get("is_calibrated"):
+        wh, ww = working_bgr.shape[:2]
+        excl = np.zeros((wh, ww), dtype=np.uint8)
+        active_corners = None
+        if aruco_result.get("plane_rectified") and isinstance(plane_rect, dict):
+            active_corners = plane_rect.get("rectified_marker_corners")
+            valid_warp = plane_rect.get("valid_mask")
+            if valid_warp is not None and valid_warp.shape[:2] == (wh, ww):
+                excl[valid_warp == 0] = 255
+        elif raw_aruco.get("marker_corners") is not None:
+            active_corners = raw_aruco["marker_corners"]
 
-    prep_results = {
-        "image_name": image_name,
-        "image_path": "",          # no real path in API context
-        "original": working_bgr,
-        "gray": gray,
-        "blurred": blurred,
-        "enhanced": enhanced,
-        "binary": binary,
-        "crack_mask": crack_mask_prep,
-    }
+        marker_poly_mask = np.zeros((wh, ww), dtype=np.uint8)
+        if active_corners is not None:
+            pts = np.asarray(active_corners, dtype=np.float32).reshape(4, 2)
+            center = pts.mean(axis=0, keepdims=True)
+            # Conservative 8% outward margin covers marker border + edge halo without clipping nearby cracks
+            expanded = np.round(center + (pts - center) * 1.16).astype(np.int32)
+            cv2.fillConvexPoly(marker_poly_mask, expanded, 255)
+            excl[marker_poly_mask > 0] = 255
+
+        if np.any(excl > 0):
+            exclusion_mask = excl
+            analysis_bgr = working_bgr.copy()
+            ring = cv2.dilate(marker_poly_mask, np.ones((21, 21), np.uint8), iterations=1) & (excl == 0)
+            if np.any(ring > 0):
+                fill_bgr = tuple(int(round(v)) for v in np.median(working_bgr[ring > 0], axis=0))
+            elif np.any(excl == 0):
+                fill_bgr = tuple(int(round(v)) for v in np.median(working_bgr[excl == 0], axis=0))
+            else:
+                fill_bgr = (210, 210, 210)
+            analysis_bgr[excl > 0] = fill_bgr
+
+    # Step 1 sub-steps (in-memory) + Pre-Segmentation Input Suitability Gate
+    t_prep_start = time.perf_counter()
+    gray = to_grayscale(analysis_bgr)
+
+    t_suit_start = time.perf_counter()
+    suitability = assess_input_suitability(
+        analysis_bgr,
+        gray,
+        allow_ml_override=config.allow_ml_override,
+    )
+    suitability_ms = (time.perf_counter() - t_suit_start) * 1000.0
+
+    if not suitability.get("is_suitable", True):
+        import platform
+        import socket
+
+        rel_out = suitability["reliability"]
+        empty_mask = np.zeros((proc_h, proc_w), dtype=np.uint8)
+        t_vis_start = time.perf_counter()
+        orig_url = _bgr_to_png_dataurl(
+            proc_bgr if (was_resized and max(proc_w, proc_h) <= _PREVIEW_MAX_EDGE) else image_bgr,
+            max_edge=_PREVIEW_MAX_EDGE,
+        )
+        empty_mask_url = _gray_to_png_dataurl(empty_mask, max_edge=_PREVIEW_MAX_EDGE)
+        visual_encoding_ms = (time.perf_counter() - t_vis_start) * 1000.0
+        total_ms = (time.perf_counter() - t_total_start) * 1000.0
+
+        processing_dimensions = {
+            "width": proc_w,
+            "height": proc_h,
+            "resize_scale": round(float(resize_scale), 6),
+            "was_resized": was_resized,
+            "max_processing_edge": config.max_processing_edge,
+        }
+        return {
+            "image_name": image_name,
+            "segmentation_profile": config.segmentation_profile,
+            "requested_profile": config.segmentation_profile,
+            "dimensions": {"width": orig_w, "height": orig_h},
+            "processing_dimensions": processing_dimensions,
+            "summary": {
+                "crack_coverage_percent": 0.0,
+                "crack_pixels": 0,
+                "exposure_condition": str(config.exposure_condition),
+                "gap_closing_method": "skipped_unsuitable_input",
+                "processing_device": {
+                    "hostname": socket.gethostname(),
+                    "architecture": platform.machine(),
+                    "platform": platform.platform(),
+                    "python_version": platform.python_version(),
+                    "opencv_version": getattr(cv2, "__version__", "unknown"),
+                },
+                "max_width_px": 0.0,
+                "mean_width_px": 0.0,
+                "median_width_px": 0.0,
+                "std_width_px": 0.0,
+                "total_length_px": 0.0,
+                "observed_length_px": 0.0,
+                "reconstructed_gap_length_px": 0.0,
+                "component_count": 0,
+                "raw_component_count": 0,
+                "dominant_angle_deg": None,
+                "dominant_type": "Undetermined",
+                "calibration": aruco_result,
+                "auto_selection": None,
+                "reliability": rel_out,
+                "engineering_diagnostics": {
+                    "raw_max_width_px": 0.0,
+                    "raw_mean_width_px": 0.0,
+                    "raw_total_length_px": 0.0,
+                    "raw_component_count": 0,
+                    "raw_crack_coverage_percent": 0.0,
+                    "reliability_status": rel_out["status"],
+                    "reliability_flags": rel_out["flags"],
+                },
+                "processing_resolution": {
+                    "original_width": orig_w,
+                    "original_height": orig_h,
+                    "processing_width": proc_w,
+                    "processing_height": proc_h,
+                    "resize_scale": round(float(resize_scale), 6),
+                    "was_resized": was_resized,
+                    "max_processing_edge": config.max_processing_edge,
+                    "coordinate_space": "processing_image",
+                },
+                "timings_ms": {
+                    "resize_ms": round(resize_ms, 2),
+                    "aruco_calibration_ms": round(aruco_ms, 2),
+                    "suitability_ms": round(suitability_ms, 2),
+                    "ml_inference_ms": round(float((rel_out.get("ml_classification") or {}).get("inference_ms") or 0.0), 2),
+                    "auto_routing_ms": 0.0,
+                    "preprocessing_ms": 0.0,
+                    "segmentation_ms": 0.0,
+                    "measurement_ms": 0.0,
+                    "reliability_ms": round(suitability_ms, 2),
+                    "visual_encoding_ms": round(visual_encoding_ms, 2),
+                    "consequences_ms": 0.0,
+                    "total_ms": round(total_ms, 2),
+                },
+            },
+            "components": [],
+            "visuals": {
+                "original": orig_url,
+                "crack_mask": empty_mask_url,
+                "overlay": orig_url,
+                "width_heatmap": orig_url,
+                "length_map": orig_url,
+                "orientation_map": orig_url,
+                "rectified_marker": None,
+            },
+            "consequences": None,
+        }
+
+    t_auto_start = time.perf_counter()
+    auto_selection_info: Optional[dict] = None
+    if config.segmentation_profile == "auto":
+        route = select_initial_profile(gray)
+        active_profile = route["selected_profile"]
+        auto_selection_info = {
+            "requested_profile": "auto",
+            "selected_profile": active_profile,
+            "fallback_used": False,
+            "fallback_from": None,
+            "rationale": route["rationale"],
+            "image_features": route["features"],
+        }
+    else:
+        active_profile = config.segmentation_profile
+    auto_routing_ms = (time.perf_counter() - t_auto_start) * 1000.0
+
+    def _build_prep_results(profile_name: str) -> dict:
+        if profile_name == "multiscale_fusion" and not config.save_to_disk:
+            # multiscale_fusion operates directly on grayscale with its own bilateral +
+            # mild CLAHE + macro-background pipeline; skip unused adaptive steps.
+            b_img = gray
+            e_img = gray
+            bin_img = np.zeros_like(gray, dtype=np.uint8)
+            cm_img = bin_img
+        else:
+            b_img = reduce_noise(gray, ksize=9)
+            e_img = enhance_contrast(b_img, clip_limit=3.0)
+            bin_img = adaptive_threshold(e_img, block_size=21, C=5)
+            cm_img = morphological_cleanup(bin_img)
+        return {
+            "image_name": image_name,
+            "image_path": "",          # no real path in API context
+            "original": working_bgr,
+            "gray": gray,
+            "blurred": b_img,
+            "enhanced": e_img,
+            "binary": bin_img,
+            "crack_mask": cm_img,
+        }
+
+    prep_results = _build_prep_results(active_profile)
+    preprocessing_ms = (time.perf_counter() - t_prep_start) * 1000.0 - auto_routing_ms
 
     # Step 2: Segmentation
     t_seg_start = time.perf_counter()
@@ -596,9 +766,42 @@ def analyze_image_array(
         binarize_method=config.bin_method,
         min_area=config.min_area,
         fusion_mode=config.fusion,
-        segmentation_profile=config.segmentation_profile,
+        segmentation_profile=active_profile,
         save_steps=config.save_to_disk,
     )
+
+    if config.segmentation_profile == "auto" and auto_selection_info is not None:
+        fallback_profile = should_trigger_fallback(
+            seg_results,
+            auto_selection_info["image_features"],
+            active_profile,
+        )
+        if fallback_profile is not None:
+            if active_profile == "multiscale_fusion" and not config.save_to_disk:
+                prep_results = _build_prep_results(fallback_profile)
+            seg_results = run_segmentation_pipeline(
+                preprocessed_results=prep_results,
+                output_dir=output_dir,
+                sigmas=(1, 2, 3, 4),
+                binarize_method=config.bin_method,
+                min_area=config.min_area,
+                fusion_mode=config.fusion,
+                segmentation_profile=fallback_profile,
+                save_steps=config.save_to_disk,
+            )
+            auto_selection_info["fallback_used"] = True
+            auto_selection_info["fallback_from"] = active_profile
+            auto_selection_info["selected_profile"] = fallback_profile
+            auto_selection_info["rationale"] += (
+                f" Bounded fallback triggered from {active_profile} to {fallback_profile}."
+            )
+            active_profile = fallback_profile
+    if exclusion_mask is not None and seg_results.get("final_mask") is not None:
+        seg_results["final_mask"][exclusion_mask > 0] = 0
+        seg_results["overlay"] = create_crack_overlay(working_bgr, seg_results["final_mask"])
+        cp = int(np.count_nonzero(seg_results["final_mask"] > 0))
+        seg_results["crack_pixels"] = cp
+        seg_results["crack_percent"] = (cp / float(max(1, seg_results["final_mask"].size))) * 100.0
     segmentation_ms = (time.perf_counter() - t_seg_start) * 1000.0
 
     # Steps 3, 4A, 4B: Width, Length, Orientation
@@ -610,6 +813,7 @@ def analyze_image_array(
         gap_closing_iters=config.gap_closing_iters,
         enable_gap_closing=(config.gap_closing_ksize > 1),
         save_steps=config.save_to_disk,
+        exclusion_mask=exclusion_mask,
     )
     measurement_ms = (time.perf_counter() - t_meas_start) * 1000.0
 
@@ -775,6 +979,20 @@ def analyze_image_array(
     dom_angle = _safe_float(meas_results.get("dominant_angle_deg"))
     dom_type = str(meas_results.get("dominant_type", "Undetermined"))
 
+    # ------------------------------------------------------------------
+    # Offline Reliability & False-Positive Screening (Module 3)
+    # ------------------------------------------------------------------
+    t_rel_start = time.perf_counter()
+    reliability_out = assess_detection_reliability(
+        analysis_bgr,
+        gray,
+        seg_results["final_mask"],
+        raw_components,
+        meas_results,
+        suitability=suitability,
+    )
+    reliability_ms = (time.perf_counter() - t_rel_start) * 1000.0
+
     consequences = evaluate_crack_consequences(
         max_width_mm=calibrated_max_w_mm,
         mean_width_mm=calibrated_mean_w_mm,
@@ -787,6 +1005,18 @@ def analyze_image_array(
     )
     consequences_ms = (time.perf_counter() - t_cons_start) * 1000.0
     total_ms = (time.perf_counter() - t_total_start) * 1000.0
+
+    summary["auto_selection"] = auto_selection_info
+    summary["reliability"] = reliability_out
+    summary["engineering_diagnostics"] = {
+        "raw_max_width_px": summary.get("max_width_px"),
+        "raw_mean_width_px": summary.get("mean_width_px"),
+        "raw_total_length_px": summary.get("total_length_px"),
+        "raw_component_count": summary.get("component_count"),
+        "raw_crack_coverage_percent": summary.get("crack_coverage_percent"),
+        "reliability_status": reliability_out["status"],
+        "reliability_flags": reliability_out["flags"],
+    }
 
     processing_dimensions = {
         "width": proc_w,
@@ -808,9 +1038,13 @@ def analyze_image_array(
     summary["timings_ms"] = {
         "resize_ms": round(resize_ms, 2),
         "aruco_calibration_ms": round(aruco_ms, 2),
+        "suitability_ms": round(suitability_ms, 2),
+        "ml_inference_ms": round(float((reliability_out.get("ml_classification") or {}).get("inference_ms") or 0.0), 2),
+        "auto_routing_ms": round(auto_routing_ms, 2),
         "preprocessing_ms": round(preprocessing_ms, 2),
         "segmentation_ms": round(segmentation_ms, 2),
         "measurement_ms": round(measurement_ms, 2),
+        "reliability_ms": round(reliability_ms, 2),
         "visual_encoding_ms": round(visual_encoding_ms, 2),
         "consequences_ms": round(consequences_ms, 2),
         "total_ms": round(total_ms, 2),
@@ -818,6 +1052,8 @@ def analyze_image_array(
 
     return {
         "image_name": image_name,
+        "segmentation_profile": active_profile,
+        "requested_profile": config.segmentation_profile,
         "dimensions": {"width": orig_w, "height": orig_h},
         "processing_dimensions": processing_dimensions,
         "summary": summary,

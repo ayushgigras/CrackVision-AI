@@ -248,6 +248,16 @@ class TestAnalyzeEndpoint(unittest.TestCase):
         )
         self.assertEqual(res_analyze.status_code, 400)
 
+        reg = self.client.post(
+            "/api/auth/register",
+            json={"username": f"api_val_{os.getpid()}", "password": "StrongPassword123!"},
+        )
+        if reg.status_code == 409:
+            self.client.post(
+                "/api/auth/login",
+                json={"username": f"api_val_{os.getpid()}", "password": "StrongPassword123!"},
+            )
+
         res_history = self.client.get("/api/history", headers={"X-Client-Id": oversized_id})
         self.assertEqual(res_history.status_code, 400)
 
@@ -255,6 +265,16 @@ class TestAnalyzeEndpoint(unittest.TestCase):
         self.assertEqual(res_export.status_code, 400)
 
     def test_malformed_analysis_id_returns_400_on_pdf_and_csv(self):
+        reg = self.client.post(
+            "/api/auth/register",
+            json={"username": f"api_badid_{os.getpid()}", "password": "StrongPassword123!"},
+        )
+        if reg.status_code == 409:
+            self.client.post(
+                "/api/auth/login",
+                json={"username": f"api_badid_{os.getpid()}", "password": "StrongPassword123!"},
+            )
+
         bad_id = "bad;id!"
         res_pdf = self.client.get(f"/api/history/{bad_id}/pdf")
         self.assertEqual(res_pdf.status_code, 400)

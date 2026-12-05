@@ -75,13 +75,44 @@ def _get_connection(db_path: Optional[str] = None):
 
 
 def init_db(db_path: Optional[str] = None) -> None:
-    """Create necessary tables and indices if they do not exist."""
+    """Create necessary tables and indices if they do not exist (non-destructive)."""
     with _get_connection(db_path) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id TEXT PRIMARY KEY,
+                username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                password_hash TEXT NOT NULL,
+                role TEXT NOT NULL DEFAULT 'operator',
+                created_at TEXT NOT NULL,
+                last_login_at TEXT,
+                is_active INTEGER NOT NULL DEFAULT 1
+            );
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                id TEXT PRIMARY KEY,
+                token_hash TEXT NOT NULL UNIQUE,
+                user_id TEXT NOT NULL,
+                csrf_token TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+            """
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);"
+        )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS analyses (
                 id TEXT PRIMARY KEY,
                 client_id TEXT NOT NULL,
+                user_id TEXT,
                 image_name TEXT NOT NULL,
                 timestamp TEXT NOT NULL,
                 segmentation_profile TEXT NOT NULL,
@@ -114,19 +145,209 @@ def init_db(db_path: Optional[str] = None) -> None:
         cols = {r[1] for r in conn.execute("PRAGMA table_info(analyses);").fetchall()}
         if "consequences_json" not in cols:
             conn.execute("ALTER TABLE analyses ADD COLUMN consequences_json TEXT;")
+        if "user_id" not in cols:
+            conn.execute("ALTER TABLE analyses ADD COLUMN user_id TEXT;")
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_analyses_timestamp ON analyses(timestamp DESC);"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_analyses_client ON analyses(client_id, timestamp DESC);"
         )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_analyses_user ON analyses(user_id, timestamp DESC);"
+        )
         conn.commit()
+
+
+# ---------------------------------------------------------------------------
+# User & Session Persistence (Offline Authentication)
+# ---------------------------------------------------------------------------
+
+
+def create_user(
+    username: str,
+    password_hash: str,
+    role: str = "operator",
+    db_path: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Insert a new local user account and return its public metadata."""
+    init_db(db_path)
+    user_id = f"usr_{uuid.uuid4().hex[:24]}"
+    created_at = datetime.now(timezone.utc).isoformat()
+    clean_username = username.strip()
+    safe_role = role if role in ("operator", "engineer") else "operator"
+    with _get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO users (id, username, password_hash, role, created_at, is_active)
+            VALUES (?, ?, ?, ?, ?, 1);
+            """,
+            (user_id, clean_username, password_hash, safe_role, created_at),
+        )
+        conn.commit()
+    return {
+        "id": user_id,
+        "username": clean_username,
+        "role": safe_role,
+        "created_at": created_at,
+        "is_active": True,
+    }
+
+
+def get_user_by_username(
+    username: str,
+    db_path: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Look up a user record by username (case-insensitive)."""
+    init_db(db_path)
+    clean = (username or "").strip()
+    if not clean:
+        return None
+    with _get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT id, username, password_hash, role, created_at, last_login_at, is_active FROM users WHERE username = ? COLLATE NOCASE;",
+            (clean,),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "password_hash": row["password_hash"],
+        "role": row["role"],
+        "created_at": row["created_at"],
+        "last_login_at": row["last_login_at"],
+        "is_active": bool(row["is_active"]),
+    }
+
+
+def get_user_by_id(
+    user_id: str,
+    db_path: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Look up a user's public metadata by user ID."""
+    init_db(db_path)
+    _validate_id(user_id, "user_id")
+    with _get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT id, username, role, created_at, last_login_at, is_active FROM users WHERE id = ?;",
+            (user_id,),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "id": row["id"],
+        "username": row["username"],
+        "role": row["role"],
+        "created_at": row["created_at"],
+        "last_login_at": row["last_login_at"],
+        "is_active": bool(row["is_active"]),
+    }
+
+
+def update_user_last_login(user_id: str, db_path: Optional[str] = None) -> None:
+    """Record the latest login timestamp for a user."""
+    init_db(db_path)
+    _validate_id(user_id, "user_id")
+    now_iso = datetime.now(timezone.utc).isoformat()
+    with _get_connection(db_path) as conn:
+        conn.execute(
+            "UPDATE users SET last_login_at = ? WHERE id = ?;",
+            (now_iso, user_id),
+        )
+        conn.commit()
+
+
+def create_session(
+    token_hash: str,
+    user_id: str,
+    csrf_token: str,
+    expires_at: str,
+    db_path: Optional[str] = None,
+) -> str:
+    """Persist a new authenticated session in SQLite."""
+    init_db(db_path)
+    _validate_id(user_id, "user_id")
+    session_id = f"ses_{uuid.uuid4().hex[:24]}"
+    created_at = datetime.now(timezone.utc).isoformat()
+    with _get_connection(db_path) as conn:
+        conn.execute(
+            """
+            INSERT INTO sessions (id, token_hash, user_id, csrf_token, created_at, expires_at, revoked)
+            VALUES (?, ?, ?, ?, ?, ?, 0);
+            """,
+            (session_id, token_hash, user_id, csrf_token, created_at, expires_at),
+        )
+        conn.commit()
+    return session_id
+
+
+def get_session_by_token_hash(
+    token_hash: str,
+    db_path: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Fetch an active, non-revoked session joined with its user record."""
+    init_db(db_path)
+    if not token_hash:
+        return None
+    with _get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT
+                s.id AS session_id,
+                s.user_id,
+                s.csrf_token,
+                s.created_at AS session_created_at,
+                s.expires_at,
+                s.revoked,
+                u.username,
+                u.role,
+                u.created_at AS user_created_at,
+                u.is_active
+            FROM sessions s
+            JOIN users u ON u.id = s.user_id
+            WHERE s.token_hash = ?;
+            """,
+            (token_hash,),
+        ).fetchone()
+    if not row:
+        return None
+    return {
+        "session_id": row["session_id"],
+        "user_id": row["user_id"],
+        "csrf_token": row["csrf_token"],
+        "session_created_at": row["session_created_at"],
+        "expires_at": row["expires_at"],
+        "revoked": bool(row["revoked"]),
+        "user": {
+            "id": row["user_id"],
+            "username": row["username"],
+            "role": row["role"],
+            "created_at": row["user_created_at"],
+            "is_active": bool(row["is_active"]),
+        },
+    }
+
+
+def revoke_session(token_hash: str, db_path: Optional[str] = None) -> bool:
+    """Mark a session as revoked in SQLite."""
+    init_db(db_path)
+    if not token_hash:
+        return False
+    with _get_connection(db_path) as conn:
+        cur = conn.execute(
+            "UPDATE sessions SET revoked = 1 WHERE token_hash = ?;",
+            (token_hash,),
+        )
+        conn.commit()
+        return cur.rowcount > 0
 
 
 def save_analysis(
     data: Dict[str, Any],
     client_id: Optional[str] = None,
     db_path: Optional[str] = None,
+    user_id: Optional[str] = None,
 ) -> str:
     """Save an analysis dictionary into SQLite and return its analysis ID.
 
@@ -139,6 +360,8 @@ def save_analysis(
         Defaults to ``"default"``.
     db_path:
         Optional SQLite database file path.
+    user_id:
+        Authenticated owner user ID (``None`` for legacy/anonymous CLI calls).
     """
     init_db(db_path)
 
@@ -149,6 +372,11 @@ def save_analysis(
     if not safe_client_id:
         safe_client_id = "default"
     _validate_id(safe_client_id, "client_id")
+
+    safe_user_id: Optional[str] = None
+    if user_id and user_id.strip():
+        safe_user_id = user_id.strip()
+        _validate_id(safe_user_id, "user_id")
 
     image_name = str(data.get("image_name") or "upload").strip()
     # Strip directory traversal characters
@@ -171,7 +399,7 @@ def save_analysis(
         conn.execute(
             """
             INSERT OR REPLACE INTO analyses (
-                id, client_id, image_name, timestamp, segmentation_profile,
+                id, client_id, user_id, image_name, timestamp, segmentation_profile,
                 is_calibrated, calibration_status, mm_per_pixel,
                 max_width_px, max_width_mm,
                 mean_width_px, mean_width_mm,
@@ -183,7 +411,7 @@ def save_analysis(
                 dimensions_width, dimensions_height,
                 summary_json, components_json, visuals_json, consequences_json
             ) VALUES (
-                ?, ?, ?, ?, ?,
+                ?, ?, ?, ?, ?, ?,
                 ?, ?, ?,
                 ?, ?,
                 ?, ?,
@@ -199,6 +427,7 @@ def save_analysis(
             (
                 analysis_id,
                 safe_client_id,
+                safe_user_id,
                 image_name,
                 timestamp,
                 segmentation_profile,
@@ -237,19 +466,27 @@ def list_analyses(
     limit: int = 50,
     offset: int = 0,
     db_path: Optional[str] = None,
+    user_id: Optional[str] = None,
 ) -> Tuple[List[Dict[str, Any]], int]:
     """Return lightweight summary records for history listing (without base64 blobs)."""
     init_db(db_path)
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
 
-    where_clause = ""
+    clauses: List[str] = []
     params: List[Any] = []
+    if user_id and user_id.strip():
+        safe_user = user_id.strip()
+        _validate_id(safe_user, "user_id")
+        clauses.append("user_id = ?")
+        params.append(safe_user)
     if client_id and client_id.strip():
         safe_client = client_id.strip()
         _validate_id(safe_client, "client_id")
-        where_clause = "WHERE client_id = ?"
+        clauses.append("client_id = ?")
         params.append(safe_client)
+
+    where_clause = f"WHERE {' AND '.join(clauses)}" if clauses else ""
 
     with _get_connection(db_path) as conn:
         count_query = f"SELECT COUNT(*) FROM analyses {where_clause};"
@@ -257,7 +494,7 @@ def list_analyses(
 
         query = f"""
             SELECT
-                id, client_id, image_name, timestamp, segmentation_profile,
+                id, client_id, user_id, image_name, timestamp, segmentation_profile,
                 is_calibrated, calibration_status, mm_per_pixel,
                 max_width_px, max_width_mm,
                 mean_width_px, mean_width_mm,
@@ -265,7 +502,8 @@ def list_analyses(
                 total_length_px, total_length_mm,
                 component_count, dominant_angle_deg, dominant_type,
                 crack_coverage_percent, crack_pixels,
-                dimensions_width, dimensions_height
+                dimensions_width, dimensions_height,
+                summary_json
             FROM analyses
             {where_clause}
             ORDER BY timestamp DESC
@@ -275,13 +513,29 @@ def list_analyses(
 
     results = []
     for r in rows:
+        selected_profile = r["segmentation_profile"]
+        reliability_status = None
+        try:
+            s_obj = json.loads(r["summary_json"]) if r["summary_json"] else {}
+            if isinstance(s_obj, dict):
+                auto_sel = s_obj.get("auto_selection") or {}
+                if isinstance(auto_sel, dict) and auto_sel.get("selected_profile"):
+                    selected_profile = auto_sel.get("selected_profile")
+                rel_obj = s_obj.get("reliability") or {}
+                if isinstance(rel_obj, dict):
+                    reliability_status = rel_obj.get("status")
+        except Exception:
+            pass
         results.append(
             {
                 "analysis_id": r["id"],
                 "client_id": r["client_id"],
+                "user_id": r["user_id"],
                 "image_name": r["image_name"],
                 "timestamp": r["timestamp"],
                 "segmentation_profile": r["segmentation_profile"],
+                "selected_profile": selected_profile,
+                "reliability_status": reliability_status,
                 "is_calibrated": bool(r["is_calibrated"]),
                 "calibration_status": r["calibration_status"],
                 "mm_per_pixel": r["mm_per_pixel"],
@@ -311,6 +565,7 @@ def get_analysis(
     analysis_id: str,
     client_id: Optional[str] = None,
     db_path: Optional[str] = None,
+    user_id: Optional[str] = None,
 ) -> Optional[Dict[str, Any]]:
     """Return the complete analysis result matching pipeline structure."""
     init_db(db_path)
@@ -318,6 +573,11 @@ def get_analysis(
 
     query = "SELECT * FROM analyses WHERE id = ?"
     params: List[Any] = [analysis_id]
+    if user_id and user_id.strip():
+        safe_user = user_id.strip()
+        _validate_id(safe_user, "user_id")
+        query += " AND user_id = ?"
+        params.append(safe_user)
     if client_id and client_id.strip():
         safe_client = client_id.strip()
         _validate_id(safe_client, "client_id")
@@ -353,6 +613,7 @@ def get_analysis(
     record = {
         "analysis_id": row["id"],
         "client_id": row["client_id"],
+        "user_id": row["user_id"] if "user_id" in row.keys() else None,
         "image_name": row["image_name"],
         "timestamp": row["timestamp"],
         "segmentation_profile": row["segmentation_profile"],
@@ -380,6 +641,7 @@ def delete_analysis(
     analysis_id: str,
     client_id: Optional[str] = None,
     db_path: Optional[str] = None,
+    user_id: Optional[str] = None,
 ) -> bool:
     """Delete an analysis record. Returns True if deleted, False if not found."""
     init_db(db_path)
@@ -387,6 +649,11 @@ def delete_analysis(
 
     query = "DELETE FROM analyses WHERE id = ?"
     params: List[Any] = [analysis_id]
+    if user_id and user_id.strip():
+        safe_user = user_id.strip()
+        _validate_id(safe_user, "user_id")
+        query += " AND user_id = ?"
+        params.append(safe_user)
     if client_id and client_id.strip():
         safe_client = client_id.strip()
         _validate_id(safe_client, "client_id")

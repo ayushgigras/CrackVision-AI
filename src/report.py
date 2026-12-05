@@ -250,8 +250,18 @@ def generate_pdf_report(
             story.append(Paragraph("Highlighted Crack Photo (overlay shows detected areas only)", caption_style))
             story.append(Spacer(1, 8))
 
+        reliability = summary.get("reliability") or {}
+        rel_status = reliability.get("status", "crack_like_detected")
+        rel_suppressed = bool(reliability.get("measurements_suppressed_in_primary_view")) or (
+            rel_status in ("unsuitable_input", "no_reliable_crack_detected", "uncertain_detection")
+        )
         crack_px = int(summary.get("crack_pixels") or 0)
-        if crack_px == 0:
+        if rel_suppressed:
+            rel_lbl = reliability.get("label_en") or rel_status.replace("_", " ").title()
+            rel_guid = reliability.get("guidance_en") or "Primary measurements withheld pending manual review."
+            story.append(Paragraph(f"<b>Reliability Screening: {rel_lbl}</b>", cell_bold))
+            story.append(Paragraph(f"Measurements withheld: {rel_guid}", cell_style))
+        elif crack_px == 0:
             story.append(Paragraph("Result: No clear crack pattern was detected in this photo.", cell_bold))
         else:
             w_display = (
@@ -379,7 +389,12 @@ def generate_pdf_report(
             Paragraph(calib_str, cell_bold if is_calibrated else cell_style),
             Paragraph("Dominant Pattern", cell_header),
             Paragraph(
-                f"{summary.get('dominant_type', 'Undetermined')} ({summary.get('dominant_angle_deg', 0):.1f}&deg;)",
+                f"{summary.get('dominant_type', 'Undetermined')}"
+                + (
+                    f" ({summary['dominant_angle_deg']:.1f}&deg;)"
+                    if summary.get("dominant_angle_deg") is not None
+                    else ""
+                ),
                 cell_style,
             ),
         ],
@@ -461,17 +476,42 @@ def generate_pdf_report(
     # -----------------------------------------------------------------------
     # Geometric Quantification Results Table
     # -----------------------------------------------------------------------
-    story.append(Paragraph("Quantitative Geometric Measurements", section_heading))
+    reliability = summary.get("reliability") or {}
+    rel_status = reliability.get("status", "crack_like_detected")
+    is_unsuitable = rel_status == "unsuitable_input"
+    is_unconfirmed = rel_status in ("unsuitable_input", "no_reliable_crack_detected", "uncertain_detection")
 
-    max_w_px = summary.get("max_width_px")
-    mean_w_px = summary.get("mean_width_px")
-    med_w_px = summary.get("median_width_px")
-    tot_l_px = summary.get("total_length_px")
+    heading_txt = (
+        "Diagnostic Geometric Estimates (Unconfirmed Detection)"
+        if is_unconfirmed
+        else "Quantitative Geometric Measurements"
+    )
+    story.append(Paragraph(heading_txt, section_heading))
+    if is_unconfirmed:
+        rel_lbl = reliability.get("label_en") or rel_status.replace("_", " ").title()
+        rel_guid = reliability.get("guidance_en") or ""
+        story.append(
+            Paragraph(
+                f"<b>Reliability Warning ({rel_lbl}):</b> "
+                + (
+                    "Segmentation skipped due to unsuitable input; measurements not recorded."
+                    if is_unsuitable
+                    else f"Unconfirmed detection — treat values below as diagnostic estimates only. {rel_guid}"
+                ),
+                cell_style,
+            )
+        )
+        story.append(Spacer(1, 4))
 
-    max_w_mm = summary.get("max_width_mm") if is_calibrated else None
-    mean_w_mm = summary.get("mean_width_mm") if is_calibrated else None
-    med_w_mm = summary.get("median_width_mm") if is_calibrated else None
-    tot_l_mm = summary.get("total_length_mm") if is_calibrated else None
+    max_w_px = None if is_unsuitable else summary.get("max_width_px")
+    mean_w_px = None if is_unsuitable else summary.get("mean_width_px")
+    med_w_px = None if is_unsuitable else summary.get("median_width_px")
+    tot_l_px = None if is_unsuitable else summary.get("total_length_px")
+
+    max_w_mm = None if is_unsuitable else (summary.get("max_width_mm") if is_calibrated else None)
+    mean_w_mm = None if is_unsuitable else (summary.get("mean_width_mm") if is_calibrated else None)
+    med_w_mm = None if is_unsuitable else (summary.get("median_width_mm") if is_calibrated else None)
+    tot_l_mm = None if is_unsuitable else (summary.get("total_length_mm") if is_calibrated else None)
 
     gap_method = summary.get("gap_closing_method")
     bridging_desc = (
@@ -585,14 +625,29 @@ def generate_pdf_report(
         ],
         [
             Paragraph("Dominant Orientation", cell_style),
-            Paragraph(f"{summary.get('dominant_angle_deg', 0):.1f}&deg;", cell_style),
-            Paragraph(str(summary.get("dominant_type", "Undetermined")), cell_style),
+            Paragraph(
+                f"{summary['dominant_angle_deg']:.1f}&deg;"
+                if summary.get("dominant_angle_deg") is not None
+                else "Not measured",
+                cell_style,
+            ),
+            Paragraph(str(summary.get("dominant_type") or "Undetermined"), cell_style),
             Paragraph("Principal Component Analysis (PCA eigenvector)", cell_style),
         ],
         [
             Paragraph("Surface Crack Coverage", cell_style),
-            Paragraph(f"{summary.get('crack_coverage_percent', 0):.2f}%", cell_style),
-            Paragraph(f"{summary.get('crack_pixels', 0):,} px", cell_style),
+            Paragraph(
+                f"{(summary.get('crack_coverage_percent') or 0):.2f}%"
+                if not is_unsuitable
+                else "Not measured",
+                cell_style,
+            ),
+            Paragraph(
+                f"{(summary.get('crack_pixels') or 0):,} px"
+                if not is_unsuitable
+                else "Skipped",
+                cell_style,
+            ),
             Paragraph("Segmented crack pixels vs total frame area", cell_style),
         ],
         [

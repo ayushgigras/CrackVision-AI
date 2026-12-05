@@ -329,6 +329,7 @@ def _bridge_collinear_skeleton_gaps(
     max_gap_px: float = 8.0,
     min_cos_angle: float = 0.866,
     trace_steps: int = 8,
+    exclusion_mask: np.ndarray = None,
 ) -> tuple[np.ndarray, np.ndarray, list[dict]]:
     """Bridge only geometrically aligned, facing skeleton endpoints across distinct components."""
     skel_bool = raw_skeleton > 0
@@ -411,9 +412,15 @@ def _bridge_collinear_skeleton_gaps(
     for dist, i, j in candidates:
         if i in used or j in used:
             continue
+        a, b = endpoints[i], endpoints[j]
+        if exclusion_mask is not None:
+            n_samples = max(2, int(np.ceil(dist)) + 1)
+            xs = np.clip(np.round(np.linspace(a['x'], b['x'], n_samples)).astype(int), 0, exclusion_mask.shape[1] - 1)
+            ys = np.clip(np.round(np.linspace(a['y'], b['y'], n_samples)).astype(int), 0, exclusion_mask.shape[0] - 1)
+            if np.any(exclusion_mask[ys, xs] > 0):
+                continue
         used.add(i)
         used.add(j)
-        a, b = endpoints[i], endpoints[j]
         cv2.line(bridged_skel, (a['x'], a['y']), (b['x'], b['y']), 255, thickness=1, lineType=cv2.LINE_8)
         cv2.line(closed_mask, (a['x'], a['y']), (b['x'], b['y']), 255, thickness=1, lineType=cv2.LINE_8)
         bridged_segments.append({
@@ -430,7 +437,8 @@ def measure_crack_lengths(crack_mask: np.ndarray,
                           gap_closing_ksize: int = 7,
                           gap_closing_iters: int = 1,
                           enable_gap_closing: bool = True,
-                          gap_closing_method: str = "directional") -> dict:
+                          gap_closing_method: str = "directional",
+                          exclusion_mask: np.ndarray = None) -> dict:
     """
     Calculate total crack length and per-component crack lengths in pixels from the skeleton.
     
@@ -503,7 +511,10 @@ def measure_crack_lengths(crack_mask: np.ndarray,
             )
         else:
             closed_mask, recalculated_skeleton, bridged_segments = _bridge_collinear_skeleton_gaps(
-                raw_skeleton, raw_mask_bin, max_gap_px=float(gap_closing_ksize + 4)
+                raw_skeleton,
+                raw_mask_bin,
+                max_gap_px=float(gap_closing_ksize + 4),
+                exclusion_mask=exclusion_mask,
             )
             eval_mask_bin = (closed_mask > 127).astype(np.uint8)
             total_length, components = _compute_skeleton_length_components(
@@ -1060,7 +1071,8 @@ def run_measurement_pipeline(segmentation_results: dict,
                              gap_closing_ksize: int = 7,
                              gap_closing_iters: int = 1,
                              enable_gap_closing: bool = True,
-                             save_steps: bool = True) -> dict:
+                             save_steps: bool = True,
+                             exclusion_mask: np.ndarray = None) -> dict:
     """
     Execute Step 3 (Width), Step 4A (Length), and Step 4B (Orientation) Pipeline on segmentation results.
     
@@ -1098,7 +1110,8 @@ def run_measurement_pipeline(segmentation_results: dict,
         skeleton,
         gap_closing_ksize=gap_closing_ksize,
         gap_closing_iters=gap_closing_iters,
-        enable_gap_closing=enable_gap_closing
+        enable_gap_closing=enable_gap_closing,
+        exclusion_mask=exclusion_mask,
     )
     
     # 5. Measure Orientation via PCA (Step 4B) - Strictly preserves existing calculations

@@ -1,0 +1,62 @@
+{
+  "specimen_0.5mm_t1.jpeg": [
+    890,
+    329,
+    471,
+    117
+  ],
+  "specimen_0.5mm_t2.jpeg": [
+    811,
+    176,
+    462,
+    92
+  ],
+  "specimen_1mm_t1.jpeg": [
+    419,
+    932,
+    115,
+    502
+  ],
+  "specimen_1mm_t2.jpg.jpeg": [
+    908,
+    197,
+    505,
+    102
+  ],
+  "specimen_2mm_t1.jpeg": [
+    992,
+    282,
+    418,
+    94
+  ],
+  "specimen_2mm_t2.jpg.jpeg": [
+    947,
+    289,
+    509,
+    112
+  ],
+  "specimen_3mm_t1.jpg.jpeg": [
+    894,
+    226,
+    524,
+    123
+  ],
+  "specimen_3mm_t2.jpg.jpeg": [
+    955,
+    215,
+    503,
+    118
+  ],
+  "specimen_5mm_t1.jpg.jpeg": [
+    908,
+    223,
+    490,
+    137
+  ],
+  "specimen_5mm_t2.jpg.jpeg": [
+    913,
+    198,
+    522,
+    142
+  ]
+}

@@ -14,6 +14,8 @@
 
 > [!IMPORTANT]
 > Keep the Raspberry Pi backend on your trusted **local area network (LAN) only**. Do **not** forward port `8000` to the public internet without adding authentication and TLS.
+>
+> **Local HTTP Security Limitations:** When served over plain HTTP (`http://<pi-hostname>.local` or a standalone hotspot without HTTPS/TLS), session cookies are transmitted without TLS encryption (`CRACKGAUGE_COOKIE_SECURE=0`), making traffic vulnerable to passive eavesdropping on untrusted networks. Use a dedicated offline hotspot/trusted LAN, strong local passwords, or terminate TLS at Nginx if deploying over shared networks.
 
 ---
 
@@ -61,8 +63,27 @@ bash deploy/setup_pi.sh
 
 `deploy/setup_pi.sh` will:
 1. Create an isolated Linux virtual environment at `~/CrackGauge/venv`.
-2. Install runtime-only ARM64 packages from `requirements-pi.txt` (`opencv-python-headless`, `numpy`, `scipy`, `scikit-image`, `Pillow`, `reportlab`, `fastapi`, `uvicorn[standard]`, `python-multipart`, `python-dotenv`).
-3. Run `deploy/check_pi.sh` to verify Python, OpenCV, `cv2.aruco`, and all required imports.
+2. Install runtime-only ARM64 packages from `requirements-pi.txt` (`opencv-python-headless`, `numpy`, `scipy`, `scikit-image`, `Pillow`, `reportlab`, `fastapi`, `uvicorn[standard]`, `python-multipart`, `python-dotenv`, `argon2-cffi`).
+3. Run `deploy/check_pi.sh` to verify Python, OpenCV, `cv2.aruco`, `argon2-cffi`, and all required imports.
+
+### Upgrading an Existing Raspberry Pi Installation
+
+Before upgrading an existing Pi deployment (while still connected to the internet or using cached wheels):
+
+```bash
+# 1. Back up the existing SQLite database before upgrading
+cp ~/CrackGauge/data/crackgauge.db ~/crackgauge_backup_$(date +%Y%m%d_%H%M%S).db
+
+# 2. Install new offline authentication dependency (argon2-cffi)
+source ~/CrackGauge/venv/bin/activate
+pip install -r ~/CrackGauge/requirements-pi.txt
+bash ~/CrackGauge/deploy/check_pi.sh
+
+# 3. Restart the service (runs non-destructive SQLite migration automatically on startup)
+sudo systemctl restart crackgauge
+```
+
+The non-destructive migration creates `users` and `sessions` tables and adds `analyses.user_id`, keeping legacy records preserved in SQLite without exposing them to newly registered user accounts.
 
 ### Fallback if `opencv-python-headless==4.12.0.88` has no Python 3.13 ARM64 wheel
 

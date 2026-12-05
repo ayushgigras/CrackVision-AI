@@ -192,11 +192,24 @@ def rectify_coplanar_image(
         borderMode=cv2.BORDER_CONSTANT,
         borderValue=border_val,
     )
+    src_valid = np.full((h_in, w_in), 255, dtype=np.uint8)
+    valid_mask = cv2.warpPerspective(
+        src_valid, H_full, (out_w, out_h),
+        flags=cv2.INTER_NEAREST,
+        borderMode=cv2.BORDER_CONSTANT,
+        borderValue=0,
+    )
+    valid_mask = cv2.erode(valid_mask, np.ones((11, 11), np.uint8), iterations=1)
+    rectified_marker_corners = cv2.perspectiveTransform(
+        marker_corners.astype(np.float32).reshape(1, 4, 2), H_full
+    ).reshape(4, 2)
     return {
         'applied': True,
         'rectified_image': warped,
         'mm_per_pixel': float(rectified_mm_per_pixel),
         'homography': H_full,
+        'rectified_marker_corners': rectified_marker_corners,
+        'valid_mask': valid_mask,
         'warnings': list(geom['warnings']),
     }
 

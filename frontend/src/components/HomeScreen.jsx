@@ -128,6 +128,7 @@ export default function HomeScreen({
                 <option value="water_retaining">{t(lang, 'loc_water_retaining')}</option>
               </select>
             </div>
+            <p className="muted-note" style={{ marginTop: '6px' }}>{t(lang, 'simple_auto_note')}</p>
           </section>
         </div>
       ) : (
@@ -197,6 +198,7 @@ export default function HomeScreen({
                 value={segmentationProfile}
                 onChange={(e) => onChangeSegmentationProfile(e.target.value)}
               >
+                <option value="auto">{t(lang, 'profile_auto')}</option>
                 <option value="baseline">{t(lang, 'profile_baseline')}</option>
                 <option value="adaptive_recovery">{t(lang, 'profile_adaptive')}</option>
                 <option value="guided_recovery">{t(lang, 'profile_guided')}</option>
