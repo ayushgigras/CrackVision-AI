@@ -406,6 +406,7 @@ def _build_config(
     reference_length_px: Optional[float],
     aruco_dictionary: str,
     exposure_condition: str = "humid_outdoor",
+    allow_ml_override: bool = False,
 ) -> PipelineConfig:
     """Construct and validate a PipelineConfig; raise HTTPException(422) on error."""
     try:
@@ -422,6 +423,7 @@ def _build_config(
             reference_length_px=reference_length_px,
             aruco_dictionary=aruco_dictionary,
             exposure_condition=exposure_condition,
+            allow_ml_override=allow_ml_override,
             save_to_disk=False,
         )
         cfg.validate()
@@ -700,6 +702,10 @@ async def analyze(
         bool,
         Form(description="Include inline Base64 PNG visualizations in JSON (set false for lazy binary URLs)"),
     ] = True,
+    allow_ml_override: Annotated[
+        bool,
+        Form(description="Engineer Mode diagnostic override: proceed with geometric inspection on ML non-concrete disagreement (retains hard face/quality checks)"),
+    ] = False,
 ) -> JSONResponse:
     """Upload a concrete-surface image and receive crack measurements.
 
@@ -763,6 +769,7 @@ async def analyze(
         reference_length_px=reference_length_px,
         aruco_dictionary=aruco_dictionary,
         exposure_condition=exposure_condition,
+        allow_ml_override=allow_ml_override,
     )
 
     # 4. Decode image (pure bytes → NumPy array; no disk I/O)

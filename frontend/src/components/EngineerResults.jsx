@@ -35,6 +35,7 @@ export default function EngineerResults({
   isExportingCsv,
   onDownloadPdf,
   onDownloadCsv,
+  onDiagnosticOverride,
   onReset,
 }) {
   const [showReferences, setShowReferences] = useState(false);
@@ -135,6 +136,19 @@ export default function EngineerResults({
               {t(lang, 'rel_eng_diag_title')}
             </div>
           )}
+          {reliability.status === 'unsuitable_input' &&
+            Array.isArray(reliability.flags) &&
+            reliability.flags.includes('ml_non_concrete_unsuitable') &&
+            !reliability.flags.includes('prominent_face_detected') &&
+            !reliability.flags.includes('unsuitable_image_quality') &&
+            !reliability.flags.includes('heterogeneous_non_concrete_scene') &&
+            onDiagnosticOverride && (
+              <div style={{ marginTop: '10px' }}>
+                <button type="button" className="btn-secondary" onClick={onDiagnosticOverride}>
+                  {t(lang, 'btn_diagnostic_override')}
+                </button>
+              </div>
+            )}
         </section>
       )}
 

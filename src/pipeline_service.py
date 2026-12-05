@@ -164,6 +164,7 @@ class PipelineConfig:
     ] = "humid_outdoor"
     user_observations: Optional[Union[dict, list, str]] = None
     max_processing_edge: Optional[int] = _DEFAULT_MAX_PROCESSING_EDGE
+    allow_ml_override: bool = False
     save_to_disk: bool = False
     output_dir: Optional[str] = None
 
@@ -604,7 +605,11 @@ def analyze_image_array(
     gray = to_grayscale(analysis_bgr)
 
     t_suit_start = time.perf_counter()
-    suitability = assess_input_suitability(analysis_bgr, gray)
+    suitability = assess_input_suitability(
+        analysis_bgr,
+        gray,
+        allow_ml_override=config.allow_ml_override,
+    )
     suitability_ms = (time.perf_counter() - t_suit_start) * 1000.0
 
     if not suitability.get("is_suitable", True):

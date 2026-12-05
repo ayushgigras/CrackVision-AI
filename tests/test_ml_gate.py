@@ -69,3 +69,29 @@ class TestOfflineMLGate(unittest.TestCase):
             ml_out = classify_input_ml(np.full((128, 128, 3), 150, dtype=np.uint8))
             self.assertFalse(ml_out["available"])
             self.assertIn("SHA-256 mismatch", ml_out["error"])
+
+    def test_engineer_manual_override_preserves_hard_checks_and_labels_uncertain(self):
+        import cv2
+        from src.pipeline_service import PipelineConfig, analyze_image_array
+
+        # 1. Hard blank/quality check must still reject even with allow_ml_override=True
+        blank = np.full((240, 240, 3), 180, dtype=np.uint8)
+        res_blank = analyze_image_array(blank, PipelineConfig(segmentation_profile="auto", allow_ml_override=True))
+        self.assertEqual(res_blank["summary"]["reliability"]["status"], "unsuitable_input")
+        self.assertIn("unsuitable_image_quality", res_blank["summary"]["reliability"]["flags"])
+
+        # 2. Warm/painted cracked wall-like image (chromatic) rejected by default,
+        #    but proceeds as uncertain_detection with explicit override flag when allow_ml_override=True
+        painted = np.full((320, 320, 3), (120, 155, 195), dtype=np.uint8)
+        rng = np.random.default_rng(7)
+        noise = rng.integers(-10, 11, (320, 320, 3), dtype=np.int16)
+        painted = np.clip(painted.astype(np.int16) + noise, 0, 255).astype(np.uint8)
+        cv2.line(painted, (160, 20), (160, 300), (25, 25, 25), 4)
+
+        res_default = analyze_image_array(painted, PipelineConfig(segmentation_profile="auto", allow_ml_override=False))
+        if res_default["summary"]["reliability"]["status"] == "unsuitable_input":
+            res_ovr = analyze_image_array(painted, PipelineConfig(segmentation_profile="auto", allow_ml_override=True))
+            rel_ovr = res_ovr["summary"]["reliability"]
+            self.assertNotEqual(rel_ovr["status"], "crack_like_detected")
+            self.assertIn("ml_manual_inspection_override", rel_ovr["flags"])
+            self.assertGreater(res_ovr["summary"]["crack_pixels"], 0)

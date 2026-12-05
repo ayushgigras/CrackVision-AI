@@ -5,6 +5,7 @@
 
 export const TRANSLATIONS = {
   en: {
+    btn_diagnostic_override: 'Run Diagnostic Geometric Inspection (Override ML Rejection)',
     app_name: 'CrackGauge',
     mode_simple: 'Simple',
     mode_engineer: 'Engineer',
@@ -238,6 +239,7 @@ export const TRANSLATIONS = {
   },
 
   hi: {
+    btn_diagnostic_override: 'नैदानिक ज्यामितीय जाँच चलाएँ (ML अस्वीकृति ओवरराइड)',
     app_name: 'CrackGauge',
     mode_simple: 'आसान मोड',
     mode_engineer: 'इंजीनियर मोड',
@@ -636,6 +638,7 @@ export function translateReliabilityFlags(lang, flags) {
     ml_uncertain_classification: 'Offline classifier confidence/margin below threshold',
     ml_uncracked_concrete: 'Offline classifier indicated uncracked concrete surface',
     ml_disagreement_uncertain: 'Classifier and segmentation disagreed; marked uncertain',
+    ml_manual_inspection_override: 'Engineer Mode manual geometric override (ML non-concrete disagreement)',
     ml_classifier_unavailable: 'Offline ML classifier unavailable; manual review required',
   };
   const mapHi = {
@@ -657,6 +660,7 @@ export function translateReliabilityFlags(lang, flags) {
     ml_uncertain_classification: 'ऑफलाइन क्लासिफायर स्कोर सीमा से कम है',
     ml_uncracked_concrete: 'ऑफलाइन क्लासिफायर ने बिना दरार वाली कंक्रीट सतह बताई',
     ml_disagreement_uncertain: 'क्लासिफायर और सेगमेंटेशन में असहमति; अनिश्चित चिह्नित',
+    ml_manual_inspection_override: 'इंजीनियर मोड मैनुअल ज्यामितीय ओवरराइड (ML असहमति)',
     ml_classifier_unavailable: 'ऑफलाइन ML क्लासिफायर उपलब्ध नहीं है; मैनुअल समीक्षा आवश्यक',
   };
   const m = lang === 'hi' ? mapHi : mapEn;

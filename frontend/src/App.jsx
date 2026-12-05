@@ -432,7 +432,7 @@ export default function App() {
   // ---------------------------------------------------------------------------
   // Analysis Execution (POST /api/analyze)
   // ---------------------------------------------------------------------------
-  const runAnalysis = async () => {
+  const runAnalysis = async (allowMlOverride = false) => {
     if (!selectedFile) return;
 
     if (calibrationMode === 'aruco') {
@@ -466,6 +466,9 @@ export default function App() {
       formData.append('mm_per_pixel', parseFloat(mmPerPixel).toString());
     }
     formData.append('include_visuals', 'false');
+    if (allowMlOverride === true && uiMode === 'engineer') {
+      formData.append('allow_ml_override', 'true');
+    }
 
     if (analyzeAbortRef.current) {
       analyzeAbortRef.current.abort('superseded');
@@ -922,6 +925,7 @@ export default function App() {
               isExportingCsv={isExportingCsv}
               onDownloadPdf={downloadPdfReport}
               onDownloadCsv={downloadCsvMeasurements}
+              onDiagnosticOverride={selectedFile ? () => runAnalysis(true) : null}
               onReset={handleReset}
             />
           )

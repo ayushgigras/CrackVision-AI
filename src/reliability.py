@@ -242,6 +242,7 @@ _MESSAGES: Dict[str, Dict[str, str]] = {
 def assess_input_suitability(
     image_bgr: np.ndarray,
     gray: np.ndarray,
+    allow_ml_override: bool = False,
 ) -> Dict[str, Any]:
     """Run fast pre-segmentation input suitability checks before profile routing.
 
@@ -378,6 +379,16 @@ def assess_input_suitability(
     if ml_decision == "non_concrete_unsuitable":
         if chroma_spread >= 4.0 or p90_sat >= 18.0:
             flags.append("ml_non_concrete_unsuitable")
+            if allow_ml_override:
+                flags.append("ml_manual_inspection_override")
+                return {
+                    "is_suitable": True,
+                    "uncertain_surface": True,
+                    "flags": flags,
+                    "diagnostics": diag,
+                    "ml_classification": ml_res,
+                    "reliability": None,
+                }
             return {
                 "is_suitable": False,
                 "uncertain_surface": True,
